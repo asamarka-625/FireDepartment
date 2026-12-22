@@ -1,0 +1,28 @@
+<!-- Модальное окно карточки истории машины -->
+<div id="th-modal" class="modal-overlay">
+  <div class="modal-dialog">
+    <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:12px;">
+      <div>
+        <h2 id="th-m-title" class="modal-title"></h2>
+        <div id="th-m-sub" class="muted-text txt-sm" style="margin-top:4px;"></div>
+      </div>
+      <button id="th-m-close" type="button" class="btn btn-secondary btn-sm">Закрыть</button>
+    </div>
+
+    <div>
+      <div class="txt-sm" style="font-weight:600; margin-bottom:6px;">Баланс времени за период</div>
+      <div id="th-m-bar" class="aerial-bar" style="height:14px; margin-top:0;"></div>
+      <div id="th-m-legend" class="legend-inline" style="margin-top:8px;"></div>
+    </div>
+
+    <div>
+      <div id="th-m-ep-title" class="txt-sm" style="font-weight:600; margin-bottom:8px;">Список ремонтов (0)</div>
+      <div id="th-m-episodes" class="table-scroll"></div>
+    </div>
+
+    <div>
+      <div class="txt-sm" style="font-weight:600; margin-bottom:8px;">Календарь по месяцам</div>
+      <div id="th-m-calendar" class="cal-grid"></div>
+    </div>
+  </div>
+</div>

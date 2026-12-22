@@ -1,1 +1,0 @@
-from web_app.main import app

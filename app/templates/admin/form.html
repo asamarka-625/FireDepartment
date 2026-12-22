@@ -1,0 +1,167 @@
+{% extends "sqladmin/layout.html" %}
+{% block content %}
+<h1>{{ model_view.name_plural }} · {{ "Изменение" if obj else "Новая запись" }}</h1>
+{% if request.query_params.get('ok') == 'revoked' %}<p role="status" class="alert alert-success">Активные сессии пользователя сброшены.</p>{% endif %}
+{% if error %}<p role="alert" class="alert alert-danger">{{ error }}</p>{% endif %}
+
+{% macro render_field(field) %}
+  <div class="mb-3" data-field-wrap="{{ field.name }}">
+    {% if field.type == "BooleanField" %}
+      <div class="form-check">
+        {{ field(class_="form-check-input") }}
+        <label class="form-check-label" for="{{ field.id }}">{{ field.label.text }}</label>
+      </div>
+    {% else %}
+      <label class="form-label" for="{{ field.id }}" data-field-label="{{ field.name }}">{{ field.label.text }}{% if field.flags.required %} <span class="text-danger">*</span>{% endif %}</label>
+      {% if model_view.identity == "unit" and field.name == "unit_type" and obj %}
+        {{ field(class_="form-control", disabled="disabled") }}
+        <input type="hidden" name="unit_type" value="{{ field.data }}">
+      {% else %}
+        {{ field(class_="form-control") }}
+      {% endif %}
+    {% endif %}
+    {% if field.description %}
+      <small class="form-hint">{{ field.description }}</small>
+    {% endif %}
+    {% if field.errors %}<small role="alert" class="text-danger">Проверьте значение поля «{{ field.label.text }}».</small>{% endif %}
+  </div>
+{% endmacro %}
+
+<form method="post" class="card card-body" style="max-width: 46rem" data-admin-model="{{ model_view.identity }}" data-admin-edit="{{ '1' if obj else '0' }}">
+  <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+  {% if model_view.identity == "unit" %}
+    {% set sig_fields = ["approver_title", "approver_fio", "chief_title", "chief_fio"] %}
+    {% set extra_fields = ["short_name", "pps_name", "sort_order"] %}
+    {% for field in form if field.name not in sig_fields and field.name not in extra_fields %}
+      {{ render_field(field) }}
+    {% endfor %}
+    <details class="mb-3 border rounded p-3">
+      <summary style="cursor:pointer; font-weight:600;">Подписи по умолчанию (Word)</summary>
+      <small class="form-hint d-block mt-1 mb-2">Подставляются при создании записки на новые сутки. Изменения на экране подачи действуют только на выбранную дату.</small>
+      {% for field in form if field.name in sig_fields %}
+        {{ render_field(field) }}
+      {% endfor %}
+    </details>
+    <details class="mb-3 border rounded p-3">
+      <summary style="cursor:pointer; font-weight:600;">Дополнительно (названия, НЦУКС, порядок)</summary>
+      <div class="mt-2">
+        {% for field in form if field.name in extra_fields %}
+          {{ render_field(field) }}
+        {% endfor %}
+      </div>
+    </details>
+  {% elif model_view.identity == "vehicle-type" %}
+    {% for field in form if field.name != "sort_order" %}
+      {{ render_field(field) }}
+    {% endfor %}
+    <details class="mb-3 border rounded p-3">
+      <summary style="cursor:pointer; font-weight:600;">Дополнительно</summary>
+      <div class="mt-2">
+        {% for field in form if field.name == "sort_order" %}
+          {{ render_field(field) }}
+        {% endfor %}
+      </div>
+    </details>
+  {% else %}
+    {% for field in form %}
+      {{ render_field(field) }}
+    {% endfor %}
+  {% endif %}
+  <div class="d-flex gap-3">
+    <button class="btn btn-primary" type="submit" name="save" value="Save">Сохранить</button>
+    <a class="btn" href="/admin/{{ model_view.identity }}/list">Отмена</a>
+  </div>
+</form>
+
+{% if model_view.identity == "user" and obj %}
+<form method="post" action="/admin/users/{{ obj.id }}/revoke-sessions" class="mt-3" style="max-width: 46rem">
+  <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+  <input type="hidden" name="next_url" value="/admin/user/edit/{{ obj.id }}">
+  <button class="btn btn-outline-danger" type="submit" onclick="return confirm('Завершить все активные сессии этого пользователя?');">Сбросить активные сессии</button>
+</form>
+{% endif %}
+
+{% if form.psch_parent_map is defined %}
+<script id="admin-psch-parent-map" type="application/json">{{ form.psch_parent_map | tojson }}</script>
+{% endif %}
+<script>
+(function () {
+  const form = document.querySelector("form[data-admin-model]");
+  if (!form) return;
+  const model = form.getAttribute("data-admin-model");
+  const isEdit = form.getAttribute("data-admin-edit") === "1";
+  const toggleWrap = (name, show) => {
+    const el = form.querySelector(`[data-field-wrap="${name}"]`);
+    if (el) el.style.display = show ? "" : "none";
+  };
+
+  const mapEl = document.getElementById("admin-psch-parent-map");
+  const pschParentMap = mapEl ? JSON.parse(mapEl.textContent || "{}") : {};
+
+  function bindPsoPschSelects() {
+    const psoSel = form.querySelector('[name="pso_id"]');
+    const pschSel = form.querySelector('[name="psch_id"]');
+    if (!psoSel || !pschSel) return null;
+    const syncPschByPso = () => {
+      const psoVal = psoSel.value;
+      Array.from(pschSel.options).forEach((opt) => {
+        if (!opt.value) { opt.hidden = false; return; }
+        const parentId = String(pschParentMap[opt.value] || "");
+        const ok = Boolean(psoVal) && parentId === psoVal;
+        opt.hidden = !ok;
+        if (!ok && opt.selected) pschSel.value = "";
+      });
+    };
+    psoSel.addEventListener("change", syncPschByPso);
+    syncPschByPso();
+    return syncPschByPso;
+  }
+
+  if (model === "vehicle") {
+    bindPsoPschSelects();
+  }
+
+  if (model === "user") {
+    const roleSel = form.querySelector('[name="role"]');
+    const psoSel = form.querySelector('[name="pso_id"]');
+    const pschSel = form.querySelector('[name="psch_id"]');
+    const syncPsch = bindPsoPschSelects();
+    const syncUser = () => {
+      const role = roleSel ? roleSel.value : "";
+      const showPso = role === "PSO_DISPATCHER" || role === "PSCH_DISPATCHER" || role === "VIEWER";
+      const showPsch = role === "PSCH_DISPATCHER";
+      toggleWrap("pso_id", showPso);
+      toggleWrap("psch_id", showPsch);
+      if (!showPso && psoSel) psoSel.value = "";
+      if (!showPsch && pschSel) pschSel.value = "";
+      if (syncPsch) syncPsch();
+    };
+    if (roleSel) roleSel.addEventListener("change", syncUser);
+    syncUser();
+  }
+
+  if (model === "unit") {
+    const typeSel = form.querySelector('select[name="unit_type"]');
+    const typeHidden = form.querySelector('input[type="hidden"][name="unit_type"]');
+    const parentSel = form.querySelector('[name="parent_id"]');
+    const codeLabel = form.querySelector('[data-field-label="code"]');
+    const nameLabel = form.querySelector('[data-field-label="name"]');
+    const syncUnit = () => {
+      const val = (typeHidden ? typeHidden.value : (typeSel ? typeSel.value : "PSCH"));
+      const isPsch = val === "PSCH";
+      toggleWrap("parent_id", isPsch);
+      toggleWrap("pps_name", isPsch);
+      toggleWrap("chief_title", isPsch);
+      toggleWrap("chief_fio", isPsch);
+      toggleWrap("participates_in_report", isPsch);
+      toggleWrap("head_psch_id", !isPsch && isEdit);
+      if (!isPsch && parentSel) parentSel.value = "";
+      if (codeLabel) codeLabel.innerHTML = isPsch ? 'Номер ПСЧ <span class="text-danger">*</span>' : "Код ПСО";
+      if (nameLabel) nameLabel.innerHTML = isPsch ? "Полное название (авто)" : 'Название ПСО <span class="text-danger">*</span>';
+    };
+    if (typeSel) typeSel.addEventListener("change", syncUnit);
+    syncUnit();
+  }
+})();
+</script>
+{% endblock %}

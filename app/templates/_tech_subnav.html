@@ -1,0 +1,16 @@
+<div class="tech-subnav">
+  <div class="subnav-group">
+    <span class="subnav-label">На дату:</span>
+    <div class="seg-group">
+      <a class="seg-btn {% if active_section == 'repairs' %}is-active{% endif %}" href="/repairs?date={{ date_iso }}">Ремонты</a>
+      <a class="seg-btn {% if active_section == 'aerial' %}is-active{% endif %}" href="/aerial?date={{ date_iso }}">Высотная техника</a>
+    </div>
+  </div>
+  <div class="subnav-divider"></div>
+  <div class="subnav-group">
+    <span class="subnav-label">Аналитика:</span>
+    <div class="seg-group">
+      <a class="seg-btn {% if active_section == 'tech_history' %}is-active{% endif %}" href="/tech-history">История по технике</a>
+    </div>
+  </div>
+</div>

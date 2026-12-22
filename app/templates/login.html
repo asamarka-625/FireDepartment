@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Вход — Строевая записка</title>
+  <link rel="stylesheet" href="/static/style.css?v={{ static_v }}">
+</head>
+<body class="login-page">
+  <div class="login-box">
+    <div class="login-title">Строевая записка</div>
+    <div class="login-sub">Вход в сервис подачи и учёта строевой записки</div>
+    {% if error %}
+    <div class="alert alert-err">{{ error }}</div>
+    {% endif %}
+    <form method="post" action="/login" style="display:flex; flex-direction:column; gap:12px;">
+      <input type="hidden" name="next" value="{{ next or '' }}">
+      <div class="field-group">
+        <label class="field-label" for="username">Логин</label>
+        <input class="input-box" id="username" name="username" type="text" value="{{ username }}" required autofocus>
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="password">Пароль</label>
+        <input class="input-box" id="password" name="password" type="password" required>
+      </div>
+      <button type="submit" class="btn btn-primary" style="padding:10px; font-size:13.5px;">Войти</button>
+    </form>
+  </div>
+</body>
+</html>

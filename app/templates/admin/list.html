@@ -1,0 +1,42 @@
+{% extends "sqladmin/layout.html" %}
+{% block content %}
+<h1>{{ model_view.name_plural }}</h1>
+{% if request.query_params.get('ok') == 'revoked' %}<p role="status" class="alert alert-success">Активные сессии пользователя сброшены.</p>{% endif %}
+<div class="d-flex flex-wrap gap-3 align-items-center mb-3">
+  {% if model_view.can_create %}<a class="btn btn-primary" href="/admin/{{ model_view.identity }}/create">Добавить запись</a>{% endif %}
+  {% if model_view.column_searchable_list %}
+  <form method="get" class="d-flex gap-2" style="max-width: 24rem;">
+    <input class="form-control" type="search" name="search" value="{{ request.query_params.get('search', '') }}" placeholder="Поиск…">
+    <button class="btn btn-outline-secondary" type="submit">Найти</button>
+    {% if request.query_params.get('search') %}<a class="btn btn-link" href="/admin/{{ model_view.identity }}/list">Сбросить</a>{% endif %}
+  </form>
+  {% endif %}
+</div>
+<div class="table-responsive"><table class="table table-vcenter">
+<thead><tr>{% for key in model_view._list_prop_names %}<th>{{ model_view._column_labels.get(key, key) }}</th>{% endfor %}<th></th></tr></thead>
+<tbody>{% for row in pagination.rows %}<tr>
+{% for key in model_view._list_prop_names %}
+  {% set value, formatted = model_view.get_list_value(row, key) %}
+  <td>{% if value is boolean %}{{ "Да" if value else "Нет" }}{% else %}{{ formatted }}{% endif %}</td>
+{% endfor %}
+<td>
+  <div class="d-flex gap-2 align-items-center">
+    <a href="/admin/{{ model_view.identity }}/edit/{{ get_object_identifier(row) }}">Изменить</a>
+    {% if model_view.identity == "user" %}
+    <form method="post" action="/admin/users/{{ row.id }}/revoke-sessions" style="display:inline;margin:0;">
+      <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+      <input type="hidden" name="next_url" value="/admin/user/list">
+      <button type="submit" class="btn btn-sm btn-outline-danger" onclick="return confirm('Завершить все активные сессии пользователя?');">Сбросить сессии</button>
+    </form>
+    {% endif %}
+  </div>
+</td>
+</tr>{% endfor %}</tbody></table></div>
+{% set search_q = request.query_params.get('search', '') %}
+{% set search_suffix = '&search=' ~ (search_q | urlencode) if search_q else '' %}
+<nav class="d-flex gap-3">
+  {% if pagination.has_previous %}<a href="?page={{ pagination.page - 1 }}{{ search_suffix }}">Назад</a>{% endif %}
+  <span>Записей: {{ pagination.count }}</span>
+  {% if pagination.has_next %}<a href="?page={{ pagination.page + 1 }}{{ search_suffix }}">Вперёд</a>{% endif %}
+</nav>
+{% endblock %}

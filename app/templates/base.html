@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Строевая записка{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css?v={{ static_v }}">
+</head>
+<body>
+<div class="layout" id="app-layout">
+  <button type="button" id="sidebar-expand-btn" class="sidebar-expand-btn" title="Развернуть меню">Меню →</button>
+  <aside class="sidebar">
+    <div class="brand-row">
+      <div class="brand">Строевая записка</div>
+      <button type="button" id="sidebar-collapse-btn" class="sidebar-toggle-btn" title="Свернуть меню">←</button>
+    </div>
+
+    <div class="side-actions">
+      <a class="btn-side btn-side-yellow {% if active_section == 'dashboard' %}active{% endif %}" href="/dashboard{% if is_archive %}?date={{ date_iso }}{% endif %}">Дашборд</a>
+      <details class="side-export">
+        <summary class="btn-side btn-side-green">Экспорт строевой записки ▾</summary>
+        <div class="side-export-list">
+          {% for grp in export_groups %}
+          <div class="side-export-group">{{ grp.label }}</div>
+          {% if grp.disabled %}
+          <span class="side-export-item disabled" title="{{ grp.disabled_title }}">ОМиП (Excel)</span>
+          <span class="side-export-item disabled" title="{{ grp.disabled_title }}">Отрядная (Word)</span>
+          {% else %}
+          <a class="side-export-item" href="{{ grp.excel_url }}">ОМиП (Excel)</a>
+          <a class="side-export-item" href="{{ grp.docx_url }}">Отрядная (Word)</a>
+          {% endif %}
+          {% if grp.pps %}
+            {% if grp.disabled or grp.pps_empty %}
+            <span class="side-export-item disabled" title="Нет поданных записок за выбранные сутки">НЦУКС (Excel)</span>
+            {% else %}
+            <a class="side-export-item" href="{{ grp.excel_url }}&amp;pps=1">НЦУКС (Excel)</a>
+            {% endif %}
+          {% endif %}
+          {% endfor %}
+        </div>
+      </details>
+
+      <a class="btn-side btn-side-graphite {% if active_section in ('repairs', 'aerial', 'tech_history') %}active{% endif %}" href="/repairs?date={{ date_iso }}">Техника</a>
+      <a class="btn-side btn-side-blue {% if active_section == 'fps' %}active{% endif %}" href="/fps">Привлечение в ФПС</a>
+    </div>
+
+    <div class="sidebar-tree">
+      {% for group in tree %}
+      <details class="pso-group" {% if group.is_open %}open{% endif %}>
+        <summary class="pso-header {% if active_section == 'pso' and active_unit_id == group.pso.id %}active{% endif %}">
+          {% if user_scope in ('garrison', 'pso') %}
+          <a class="pso-link" href="/pso/{{ group.pso.id }}?date={{ date_iso }}">{{ group.pso.short_name or group.pso.name }}</a>
+          {% else %}
+          <span class="pso-link">{{ group.pso.short_name or group.pso.name }}</span>
+          {% endif %}
+        </summary>
+        <div class="pso-children">
+          {% for item in group.children %}
+          {% set is_selected_psch = (active_section in ('psch', 'psch_fps', 'psch_history') and active_unit_id == item.unit.id) %}
+          <a
+            class="unit-tile {% if is_selected_psch %}active{% endif %}"
+            href="/psch/{{ item.unit.id }}?date={{ date_iso }}"
+          >
+            <span class="unit-tile-name">{{ item.unit.short_name or item.unit.name }}</span>
+            <span
+              class="tree-status {{ item.badge_cls }}"
+              {% if item.badge_cls == 'badge-warn' %}title="Изменилась передача техники после подачи — проверьте и обновите"{% endif %}
+            >{{ item.badge_text }}</span>
+          </a>
+          {% endfor %}
+        </div>
+      </details>
+      {% endfor %}
+    </div>
+
+    <div class="sidebar-footer">
+      <form method="post" action="/logout" style="margin:0;" onsubmit="try{Object.keys(sessionStorage).forEach(function(k){if(k.indexOf('sz_psch_draft:')===0)sessionStorage.removeItem(k);});}catch(e){}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn-logout">Выйти</button>
+      </form>
+    </div>
+  </aside>
+
+  <main class="main">
+    {% block content %}{% endblock %}
+  </main>
+</div>
+
+<script src="/static/app.js?v={{ static_v }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

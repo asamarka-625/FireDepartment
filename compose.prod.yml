@@ -1,0 +1,34 @@
+# Серверный оверлей для боевого стенда:
+# docker compose -f compose.yml -f compose.prod.yml up -d --build
+name: stroyevaya-next
+
+services:
+  db:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Задайте POSTGRES_PASSWORD в .env}
+
+  web:
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://stroyevaya:${POSTGRES_PASSWORD:?}@db/stroyevaya
+      SECURE_COOKIES: "true"
+      SEED_ON_EMPTY: "false"
+      FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-172.16.0.0/12,127.0.0.1}"
+    networks: [default, edge]
+    ports: !override
+      - "127.0.0.1:18729:8000"
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: edge
+      traefik.http.routers.stroyevaya-next.rule: 'Host(`${APP_DOMAIN:-stroyevaya.example.org}`)'
+      traefik.http.routers.stroyevaya-next.entrypoints: websecure
+      traefik.http.routers.stroyevaya-next.tls.certresolver: mytlschallenge
+      traefik.http.routers.stroyevaya-next.middlewares: stroyevaya-next-hdr,stroyevaya-next-gz
+      traefik.http.middlewares.stroyevaya-next-hdr.headers.customresponseheaders.X-Robots-Tag: "noindex, nofollow"
+      traefik.http.middlewares.stroyevaya-next-gz.compress: "true"
+      traefik.http.services.stroyevaya-next.loadbalancer.server.port: "8000"
+
+networks:
+  edge:
+    external: true

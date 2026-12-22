@@ -1,0 +1,9 @@
+{% extends "sqladmin/layout.html" %}
+{% block content %}
+<h1>Справочники</h1>
+<nav class="list-group">
+{% for view in admin.views %}
+  <a class="list-group-item list-group-item-action" href="/admin/{{ view.identity }}/list">{{ view.name_plural }}</a>
+{% endfor %}
+</nav>
+{% endblock %}

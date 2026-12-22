@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+{% block title %}Оперативный дашборд — Строевая записка{% endblock %}
+{% block content %}
+<div class="page-wrap" id="dash-app">
+  <div class="report-header">
+    <div class="header-left">
+      <h1 class="page-title">Оперативный дашборд</h1>
+      <span class="pill-quiet">Текущий · на дату</span>
+      <span id="dash-date-label" class="muted-text txt-sm tabular-nums">{{ dashboard_v2.meta.selected_date_genitive }}</span>
+    </div>
+    <button id="dash-fullscreen-btn" type="button" class="export-btn">На весь экран</button>
+  </div>
+
+  <!-- Единая панель фильтров (Паттерн A) -->
+  <div class="panel-card filter-card">
+    <div class="filter-bar">
+      <label class="filter-field">
+        <span>Дата:</span>
+        <input id="dash-date" class="ctrl-input" type="date" value="{{ dashboard_v2.meta.selected_date }}" max="{{ dashboard_v2.meta.current_duty_date }}">
+      </label>
+      {% if dashboard_v2.meta.scope == 'garrison' %}
+      <label class="filter-field">
+        <span>ПСО:</span>
+        <select id="dash-pso" class="ctrl-input">
+          <option value="0">Все ПСО</option>
+          {% for p in dashboard_v2.meta.scope_psos %}
+          <option value="{{ p.id }}" {% if dashboard_v2.meta.selected_pso_id == p.id %}selected{% endif %}>{{ p.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      {% endif %}
+      <div class="filter-right">
+        <span id="dash-submitted-pill" class="submitted-pill"></span>
+      </div>
+    </div>
+  </div>
+
+  <div id="dash-empty" class="panel-card hidden" style="text-align:center; padding:36px 20px;">
+    <div class="sec-title" id="dash-empty-text">Строевые записки на выбранную дату ещё не сданы</div>
+  </div>
+
+  <div id="dash-body" style="display:flex; flex-direction:column; gap:14px;">
+    <!-- Ряд 1: Абсолютные KPI -->
+    <div class="kpi-grid-3">
+      <div class="panel-card kpi-card">
+        <div class="kpi-label">Личный состав на сутках</div>
+        <div><span id="kpi-onduty" class="kpi-hero tabular-nums">0</span><span class="kpi-unit">чел.</span></div>
+        <div class="kpi-footer-2">
+          <div class="kpi-stat-col"><span class="kpi-stat-name">В боевом расчёте</span><span id="kpi-inbr" class="kpi-stat-val tabular-nums">0</span></div>
+          <div class="kpi-stat-col"><span class="kpi-stat-name">ГДЗС</span><span id="kpi-gdzs" class="kpi-stat-val tabular-nums">0</span></div>
+        </div>
+      </div>
+
+      <div class="panel-card kpi-card">
+        <div class="kpi-label">Пожарная техника</div>
+        <div><span id="kpi-combat" class="kpi-hero tabular-nums">0</span><span class="kpi-unit">в боевом расчёте</span></div>
+        <div class="kpi-footer-3">
+          <div class="kpi-stat-col"><span class="kpi-stat-name">Резерв</span><span id="kpi-reserve" class="kpi-stat-val tabular-nums">0</span></div>
+          <div class="kpi-stat-col"><span class="kpi-stat-name">Ремонт</span><span id="kpi-repair" class="kpi-stat-val tabular-nums">0</span></div>
+          <div class="kpi-stat-col"><span class="kpi-stat-name">Прочие</span><span id="kpi-other" class="kpi-stat-val tabular-nums">0</span></div>
+        </div>
+      </div>
+
+      <div class="panel-card kpi-card">
+        <div class="kpi-label">Высотная техника</div>
+        <div><span id="kpi-a-combat" class="kpi-hero tabular-nums">0</span><span class="kpi-unit">включено</span></div>
+        <div class="kpi-footer-3">
+          <div class="kpi-stat-col"><span class="kpi-stat-name">Резерв</span><span id="kpi-a-reserve" class="kpi-stat-val tabular-nums">0</span></div>
+          <div class="kpi-stat-col"><span class="kpi-stat-name">Ремонт</span><span id="kpi-a-repair" class="kpi-stat-val tabular-nums">0</span></div>
+          <div class="kpi-stat-col"><span class="kpi-stat-name">Прочие</span><span id="kpi-a-other" class="kpi-stat-val tabular-nums">0</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Ряд 2: Процентные KPI -->
+    <div class="kpi-grid-3">
+      <div class="panel-card kpi-card">
+        <div class="kpi-label">Заступило на сутки</div>
+        <div id="kpi-duty-pct" class="kpi-hero tabular-nums">0%</div>
+        <div id="kpi-duty-sub" class="muted-text txt-sm tabular-nums">0 из 0 по списку</div>
+      </div>
+
+      <div class="panel-card kpi-card">
+        <div class="kpi-label">Исправная техника</div>
+        <div id="kpi-serv-pct" class="kpi-hero tabular-nums">0%</div>
+        <div id="kpi-serv-sub" class="muted-text txt-sm tabular-nums">0 из 0 машин</div>
+      </div>
+
+      <div class="panel-card kpi-card">
+        <div class="kpi-label">В ремонте</div>
+        <div id="kpi-rep-pct" class="kpi-hero tabular-nums">0%</div>
+        <div id="kpi-rep-sub" class="muted-text txt-sm tabular-nums">0 из 0 машин</div>
+      </div>
+    </div>
+
+    <!-- Ряд 3: Готовность по ПСО + Привлечение в ФПС -->
+    <div class="ops-grid-2">
+      <div class="panel-card">
+        <div class="card-head">
+          <h2 class="sec-title">Готовность по ПСО</h2>
+          <div class="legend-inline">
+            <span class="legend-item"><span class="stat-dot" style="background:var(--mineral-combat);"></span>Включена</span>
+            <span class="legend-item"><span class="stat-dot" style="background:var(--mineral-reserve);"></span>Резерв</span>
+            <span class="legend-item"><span class="stat-dot" style="background:var(--mineral-repair);"></span>Ремонт</span>
+            <span class="legend-item"><span class="stat-dot" style="background:var(--mineral-other);"></span>Прочие</span>
+          </div>
+        </div>
+        <div id="dash-pso-list" class="pso-stack"></div>
+      </div>
+
+      <div class="panel-card">
+        <div class="card-head">
+          <h2 class="sec-title">Привлечение в ФПС</h2>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <div class="seg-group" id="dash-fps-seg">
+              <button type="button" class="seg-btn is-active" data-days="7">7 дней</button>
+              <button type="button" class="seg-btn" data-days="30">30 дней</button>
+            </div>
+            <a id="dash-fps-link" class="link-btn" href="/fps">Отчёт →</a>
+          </div>
+        </div>
+
+        <div class="fps-today-box">
+          <div id="dash-fps-today-lbl" class="txt-xs muted-text">За сегодня</div>
+          <div class="fps-metrics-3">
+            <div><div id="dash-fps-t-cases" class="fps-big-num tabular-nums">0</div><div class="txt-xs muted-text">выездов</div></div>
+            <div><div id="dash-fps-t-mh" class="fps-big-num tabular-nums">0 ч</div><div class="txt-xs muted-text">машино-часы</div></div>
+            <div><div id="dash-fps-t-ph" class="fps-big-num tabular-nums">0 ч</div><div class="txt-xs muted-text">человеко-часы</div></div>
+          </div>
+        </div>
+
+        <div id="dash-fps-chart" class="fps-chart-wrap"></div>
+
+        <div class="fps-period-box">
+          <div id="dash-fps-period-lbl" class="txt-xs muted-text">За 7 дней</div>
+          <div class="fps-metrics-3">
+            <div><div id="dash-fps-p-cases" class="fps-big-num tabular-nums">0</div><div class="txt-xs muted-text">выездов</div></div>
+            <div><div id="dash-fps-p-mh" class="fps-big-num tabular-nums">0 ч</div><div class="txt-xs muted-text">машино-часы</div></div>
+            <div><div id="dash-fps-p-ph" class="fps-big-num tabular-nums">0 ч</div><div class="txt-xs muted-text">человеко-часы</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Ряд 4: График ремонтов + Без высотной в БР -->
+    <div class="ops-grid-bottom">
+      <div class="panel-card">
+        <div class="card-head">
+          <h2 class="sec-title">Ремонты по типам техники</h2>
+          <a id="dash-repairs-link" class="link-btn" href="/repairs">Отчёт →</a>
+        </div>
+        <div id="dash-repairs-pie" style="display:flex; flex-direction:column; align-items:center; justify-content:center; padding:8px 0;"></div>
+      </div>
+
+      <div id="dash-uncovered-card" class="panel-card">
+        <div class="card-head">
+          <h2 id="dash-uncovered-title" class="sec-title">Без высотной в БР (0 ПСЧ)</h2>
+          <a id="dash-aerial-link" class="link-btn" href="/aerial">Отчёт →</a>
+        </div>
+        <div id="dash-uncovered-list" class="long-list long-list-scroll"></div>
+      </div>
+    </div>
+
+    <!-- Ряд 5: Длительные простои (> 30 дней) отдельно на всю ширину -->
+    <div class="panel-card">
+      <div class="card-head">
+        <h2 id="dash-long-title" class="sec-title">Длительные простои — больше 30 дней (0)</h2>
+        <a class="link-btn" href="/repairs?over_days=30">Все простои →</a>
+      </div>
+      <div id="dash-long-list" class="long-list long-list-grid"></div>
+    </div>
+  </div>
+</div>
+
+<script id="dash-init-data" type="application/json">{{ dashboard_v2 | tojson }}</script>
+{% endblock %}
+{% block scripts %}<script src="/static/reports.js?v={{ static_v }}"></script>{% endblock %}

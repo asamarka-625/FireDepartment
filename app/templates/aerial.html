@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Высотная техника — Строевая записка{% endblock %}
+{% block content %}
+<div class="page-wrap" id="aerial-app">
+  <div class="report-header">
+    <div class="header-left">
+      <h1 class="page-title">Высотная техника</h1>
+      <span class="badge-mode-current">Текущий · на дату</span>
+      <span id="aer-date-label" class="muted-text txt-sm tabular-nums">{{ aerial_data.meta.selected_date_genitive }}</span>
+    </div>
+  </div>
+
+  {% include "_tech_subnav.html" %}
+
+  <!-- Единая панель фильтров (Паттерн A) -->
+  <div class="panel-card filter-card">
+    <div class="filter-bar">
+      <label class="filter-field">
+        <span>Дата:</span>
+        <input id="aer-date" class="ctrl-input" type="date" value="{{ aerial_data.meta.selected_date }}" max="{{ aerial_data.meta.current_duty_date }}">
+      </label>
+      {% if aerial_data.meta.scope == 'garrison' %}
+      <label class="filter-field">
+        <span>ПСО:</span>
+        <select id="aer-pso" class="ctrl-input">
+          <option value="0">Все ПСО</option>
+          {% for p in aerial_data.meta.scope_psos %}
+          <option value="{{ p.id }}" {% if aerial_data.meta.selected_pso_id == p.id %}selected{% endif %}>{{ p.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      {% endif %}
+      <div class="filter-right">
+        <div class="seg-group" id="aer-mode-seg">
+          <button type="button" class="seg-btn is-active" data-mode="repair">В ремонте (<span id="aer-cnt-repair">0</span>)</button>
+          <button type="button" class="seg-btn" data-mode="no_cover">Без замены в части (<span id="aer-cnt-nocover">0</span>)</button>
+          <button type="button" class="seg-btn" data-mode="all">Вся высотная (<span id="aer-cnt-all">0</span>)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Сводка высотной техники -->
+  <div class="panel-card">
+    <div style="display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:12px;">
+      <div>
+        <span id="aer-total" class="kpi-hero tabular-nums" style="font-size:28px;">0</span>
+        <span class="kpi-unit">высотных машин всего</span>
+      </div>
+      <div class="legend-inline">
+        <span class="legend-item"><span class="stat-dot" style="background:var(--sem-ok);"></span>В расчёте: <strong id="aer-s-combat" class="tabular-nums">0</strong></span>
+        <span class="legend-item"><span class="stat-dot" style="background:var(--sem-info);"></span>В резерве: <strong id="aer-s-reserve" class="tabular-nums">0</strong></span>
+        <span class="legend-item"><span class="stat-dot" style="background:var(--sem-warn);"></span>ТО / выкл.: <strong id="aer-s-other" class="tabular-nums">0</strong></span>
+        <span class="legend-item"><span class="stat-dot" style="background:var(--sem-err);"></span>В ремонте: <strong id="aer-s-repair" class="tabular-nums">0</strong></span>
+      </div>
+    </div>
+    <div id="aer-bar" class="aerial-bar"></div>
+  </div>
+
+  <!-- Alert-блок «Нет высотной техники в боевом расчёте» -->
+  <div id="aer-alert" class="panel-card card-edge-ok">
+    <div id="aer-alert-title" class="sec-title">Нет высотной техники в боевом расчёте (0 ПСЧ)</div>
+    <div id="aer-alert-body" class="chip-list"></div>
+  </div>
+
+  <!-- Таблица -->
+  <div class="panel-card">
+    <div class="card-head">
+      <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px;">
+        <h2 id="aer-table-title" class="sec-title">Высотная техника (0)</h2>
+        <button id="aer-unit-chip" type="button" class="filter-chip hidden"></button>
+      </div>
+      <input id="aer-search" class="ctrl-input" type="search" placeholder="Поиск по машине, части, причине…" style="width:260px;">
+    </div>
+    <div id="aer-table-wrap" class="table-scroll"></div>
+  </div>
+</div>
+
+<script id="aerial-init-data" type="application/json">{{ aerial_data | tojson }}</script>
+{% endblock %}
+{% block scripts %}<script src="/static/reports.js?v={{ static_v }}"></script>{% endblock %}

@@ -1,0 +1,245 @@
+{% extends "base.html" %}
+{% block title %}История записок — {{ unit.name }}{% endblock %}
+
+{% block content %}
+<div class="content">
+  <div class="page-header">
+    <div>
+      <div class="psch-title-row">
+        <h1 class="page-title">{{ unit.short_name or unit.name }}</h1>
+        {% if unit.parent %}<span class="psch-pso-name">{{ unit.parent.short_name or unit.parent.name }}</span>{% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="tabs-bar">
+    <a class="tab-link" href="/psch/{{ unit.id }}?date={{ date_iso }}">Сведения по технике</a>
+    <a class="tab-link" href="/psch/{{ unit.id }}/fps">Привлечение в ФПС</a>
+    <a class="tab-link active" href="/psch/{{ unit.id }}/history">История записок</a>
+  </div>
+
+  <div class="panel-card filter-card" style="margin-bottom:14px;">
+    <form method="get" action="/psch/{{ unit.id }}/history" class="filter-bar">
+      <label class="filter-field">
+        <span>Дата суток:</span>
+        <input class="ctrl-input" type="date" name="date" value="{{ filter_date_iso }}" max="{{ cur_date_iso }}" onchange="this.form.submit()">
+      </label>
+      {% if filter_date_iso %}
+      <a class="btn btn-secondary btn-sm" href="/psch/{{ unit.id }}/history">Все даты</a>
+      {% endif %}
+      <span class="filter-right muted-text txt-xs">Подач: {{ revisions_count }}</span>
+    </form>
+  </div>
+
+  {% if not revisions %}
+  <div class="alert alert-info">Подач не найдено.</div>
+  {% else %}
+  <div class="rev-list">
+    {% for rev in revisions %}
+    {% set rev_idx = loop.index %}
+    {% set rep = rev.report %}
+    <details class="rev-item">
+      <summary class="rev-summary">
+        <span class="rev-date">Сутки {{ rev.duty_date | ru_date }}</span>
+        <span class="rev-time">{{ rev.submitted_at.strftime('%d.%m.%Y %H:%M') }}</span>
+        {% if rev.revision_kind == "REDEPLOYMENT_AUTO" %}<span>Передислокация</span>{% endif %}
+        <span class="rev-author">{{ rev.author_name }}</span>
+        <span class="rev-stat">В БР: {{ rev.combat_vehicles_count }} маш., {{ rev.combat_crew_total }} чел.{% if rev.combat_gdzs_total %} (ГДЗС {{ rev.combat_gdzs_total }}){% endif %}</span>
+        {% if rev.use_extended_fields %}
+        <span class="rbadge badge-ok">Доп. сведения</span>
+        {% endif %}
+        <span class="btn btn-secondary btn-sm">Посмотреть</span>
+      </summary>
+
+      <div class="rev-body read-only-mode">
+        <div class="table-wrap veh-table-wrap" style="margin-bottom:12px;">
+          <table class="veh-table">
+            <colgroup>
+              <col style="width: 23%;">
+              <col style="width: 7%;">
+              <col style="width: 19%;">
+              <col style="width: 7%;">
+              <col style="width: 7%;">
+              <col style="width: 15%;">
+              <col style="width: 22%;">
+            </colgroup>
+            <thead>
+              <tr>
+                <th>Техника</th>
+                <th style="text-align:center;">Ход</th>
+                <th>Старший на машине</th>
+                <th style="text-align:center;">Л/С</th>
+                <th style="text-align:center;">ГДЗС</th>
+                <th>Статус</th>
+                <th>Комментарий и дата</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for r in rev.working %}
+              {% set is_fire = r.category in ('MAIN', 'SPECIAL') %}
+              {% set leader_empty = (not r.crew_leader or r.crew_leader == '-') %}
+              {% set need_leader_dash = leader_empty and r.status == 'Включено' and is_fire %}
+              <tr>
+                <td>
+                  <div class="veh-type">
+                    {{ r.full_type_label }}
+                    {% if r.redeployment_direction == 'INCOMING' %}
+                      <span class="veh-badge-in">из ПСЧ-{{ r.redeployment_peer_code }}</span>
+                    {% endif %}
+                  </div>
+                  <div class="veh-meta">{{ r.model }}{% if r.plate_number %} · {{ r.plate_number }}{% endif %}</div>
+                  {% if rev.use_extended_fields and is_fire %}
+                  <button type="button" class="btn-link-equip" data-toggle-equip="rev-equip-{{ rev_idx }}-{{ r.vehicle_id }}">Оснащение</button>
+                  {% endif %}
+                </td>
+                <td class="num-cell">{{ r.effective_dispatch_order or '—' if r.has_dispatch_order else '' }}</td>
+                <td>{{ '' if leader_empty and not need_leader_dash else (r.crew_leader if not leader_empty else '—') }}</td>
+                <td class="num-cell">{{ r.crew_count }}</td>
+                <td class="num-cell">{{ r.gdzs_count if is_fire else '' }}</td>
+                <td>
+                  {% set pill_cls = 'st-on' if r.status == 'Включено' else ('st-vp' if r.status == 'ВП' else ('st-res' if r.status.startswith('Резерв') else ('st-rem' if r.status == 'Ремонт' else 'st-other'))) %}
+                  <span class="status-pill {{ pill_cls }}">{{ r.status }}</span>
+                </td>
+                <td>
+                  <div>
+                    {% if r.status == 'ВП' and r.vp_source_short_label %}пер. с {{ r.vp_source_short_label }}{% if r.comment_reason %}; {{ r.comment_reason }}{% endif %}{% elif r.comment_reason %}{{ r.comment_reason }}{% endif %}
+                  </div>
+                  {% if r.comment_date_ru %}
+                  <div class="comment-date">{{ r.comment_date_ru }}</div>
+                  {% endif %}
+                </td>
+              </tr>
+              {% if rev.use_extended_fields and is_fire %}
+              <tr id="rev-equip-{{ rev_idx }}-{{ r.vehicle_id }}" class="equip-row hidden">
+                <td colspan="7">
+                  <div class="equip-grid">
+                    <div class="equip-field"><label>СИЗОД возд. (расч.)</label><input class="inline-input num" type="text" readonly value="{{ r.sizod_air_count }}"></div>
+                    <div class="equip-field"><label>СИЗОД кисл. (расч.)</label><input class="inline-input num" type="text" readonly value="{{ r.sizod_oxygen_count }}"></div>
+                    <div class="equip-field"><label>ГАСИ</label><input class="inline-input num" type="text" readonly value="{{ r.gasi_count }}"></div>
+                    <div class="equip-field"><label>Мотопомпа</label><input class="inline-input num" type="text" readonly value="{{ r.motopump_count }}"></div>
+                    <div class="equip-field"><label>Л-1</label><input class="inline-input num" type="text" readonly value="{{ r.suit_l1_count }}"></div>
+                    <div class="equip-field"><label>ТАСК</label><input class="inline-input num" type="text" readonly value="{{ r.suit_task_count }}"></div>
+                    <div class="equip-field"><label>ТОК</label><input class="inline-input num" type="text" readonly value="{{ r.suit_tok_count }}"></div>
+                    <div class="equip-field"><label>Гидрокостюмы</label><input class="inline-input num" type="text" readonly value="{{ r.suit_hydro_count }}"></div>
+                    <div class="equip-field"><label>ПО (л)</label><input class="inline-input num" type="text" readonly value="{{ r.foam_liters }}"></div>
+                  </div>
+                  <div class="equip-reserve-block">
+                    <div class="equip-subtitle">Резерв СИЗОД</div>
+                    <div class="equip-grid">
+                      <div class="equip-field"><label>СИЗОД возд. (рез.)</label><input class="inline-input num" type="text" readonly value="{{ r.sizod_air_reserve_count | default(0) }}"></div>
+                      <div class="equip-field"><label>СИЗОД кисл. (рез.)</label><input class="inline-input num" type="text" readonly value="{{ r.sizod_oxygen_reserve_count | default(0) }}"></div>
+                    </div>
+                  </div>
+                </td>
+              </tr>
+              {% endif %}
+              {% endfor %}
+
+              {% if rev.outgoing %}
+              <tr class="redeploy-divider-row">
+                <td colspan="7">Переданная техника</td>
+              </tr>
+              {% for r in rev.outgoing %}
+              <tr class="redeploy-out-row">
+                <td>
+                  <div class="veh-type">{{ r.full_type_label }}</div>
+                  <div class="veh-meta">{{ r.model }}{% if r.plate_number %} · {{ r.plate_number }}{% endif %}</div>
+                </td>
+                <td class="num-cell">{{ r.effective_dispatch_order if r.has_dispatch_order and r.effective_dispatch_order else '' }}</td>
+                <td></td>
+                <td class="num-cell"></td>
+                <td class="num-cell"></td>
+                <td><span class="status-pill st-transferred">Передана</span></td>
+                <td>
+                  <div>в ПСЧ-{{ r.redeployment_peer_code }}</div>
+                  {% if r.redeployment_end_date_ru %}
+                  <div class="comment-date">до {{ r.redeployment_end_date_ru }}</div>
+                  {% elif r.redeployment_start_date_ru %}
+                  <div class="comment-date">с {{ r.redeployment_start_date_ru }}</div>
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+              {% endif %}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card-block" style="margin-bottom:0;">
+          <div class="card-body">
+            <div class="base-grid-3">
+              <div class="field-group"><label class="field-label">Во главе караула</label><input class="input-box" type="text" readonly value="{{ rep.guard_chief_fio or '' }}"></div>
+              <div class="field-group"><label class="field-label">Диспетчер(ы)</label><input class="input-box" type="text" readonly value="{{ rep.dispatcher_fio or '' }}"></div>
+              <div class="field-group"><label class="field-label">Оперативная машина</label><input class="input-box" type="text" readonly value="{{ rep.operational_car_until or '' }}"></div>
+            </div>
+            <div class="base-grid-3">
+              <div class="field-group"><label class="field-label">По штату</label><input class="input-box num" type="text" readonly value="{{ rep.staff_authorized }}"></div>
+              <div class="field-group"><label class="field-label">По списку</label><input class="input-box num" type="text" readonly value="{{ rep.staff_listed }}"></div>
+              <div class="field-group"><label class="field-label">Налицо</label><input class="input-box num" type="text" readonly value="{{ rep.staff_present_regular }}{% if rev.use_extended_fields and rep.attached_total > 0 %}+{{ rep.attached_total }}{% endif %}"></div>
+            </div>
+
+            {% if rep.approver_title is defined or rep.approver_fio is defined %}
+            <div class="staff-sections-2">
+              <div class="field-group"><span class="field-label">Должность утверждающего</span><span>{{ rep.approver_title or '—' }}</span></div>
+              <div class="field-group"><span class="field-label">ФИО утверждающего</span><span>{{ rep.approver_fio or '—' }}</span></div>
+            </div>
+            {% endif %}
+            {% if rep.responsible_officer is defined and rep.responsible_officer is not none %}
+            <div class="field-group"><span class="field-label">Ответственный по отряду</span><span>{{ rep.responsible_officer or '—' }}</span></div>
+            {% endif %}
+            {% if rev.use_extended_fields %}
+            <div class="ext-grid-4">
+              <div class="field-group"><label class="field-label">Караул</label><input class="input-box num" type="text" readonly value="{{ rep.guard_number }}"></div>
+              <div class="field-group"><label class="field-label">№ записки</label><input class="input-box num" type="text" readonly value="{{ rep.report_number }}"></div>
+              <div class="field-group"><label class="field-label">ПО на складе (л)</label><input class="input-box num" type="text" readonly value="{{ rep.foam_stock_liters }}"></div>
+            </div>
+            <div class="staff-sections-2">
+              <div class="sub-panel">
+                <div class="sub-title">По должностям</div>
+                <div class="mini-grid-6">
+                  <div class="field-group"><label class="field-label">НК</label><input class="input-box num" type="text" readonly value="{{ rep.nk_status }}"></div>
+                  <div class="field-group"><label class="field-label">Дисп.</label><input class="input-box num" type="text" readonly value="{{ rep.dispatchers_count }}"></div>
+                  <div class="field-group"><label class="field-label">КО</label><input class="input-box num" type="text" readonly value="{{ rep.ko_count }}"></div>
+                  <div class="field-group"><label class="field-label">Водители</label><input class="input-box num" type="text" readonly value="{{ rep.drivers_count }}"></div>
+                  <div class="field-group"><label class="field-label">Пожарные</label><input class="input-box num" type="text" readonly value="{{ rep.firefighters_count }}"></div>
+                </div>
+                {% if rep.use_combat_roles %}
+                <div class="mini-grid-4" style="margin-top:6px;">
+                  <div class="field-group"><label class="field-label">КО (в БР)</label><input class="input-box num" type="text" readonly value="{{ rep.combat_ko_count }}"></div>
+                  <div class="field-group"><label class="field-label">Водители (в БР)</label><input class="input-box num" type="text" readonly value="{{ rep.combat_drivers_count }}"></div>
+                  <div class="field-group"><label class="field-label">Пожарные (в БР)</label><input class="input-box num" type="text" readonly value="{{ rep.combat_firefighters_count }}"></div>
+                </div>
+                {% endif %}
+              </div>
+              <div class="sub-panel">
+                <div class="sub-title">Отсутствуют</div>
+                <div class="mini-grid-4">
+                  <div class="field-group"><label class="field-label">Отпуск</label><input class="input-box num" type="text" readonly value="{{ rep.absent_vacation }}"></div>
+                  <div class="field-group"><label class="field-label">Болезнь</label><input class="input-box num" type="text" readonly value="{{ rep.absent_sick }}"></div>
+                  <div class="field-group"><label class="field-label">Команд.</label><input class="input-box num" type="text" readonly value="{{ rep.absent_trip }}"></div>
+                  <div class="field-group"><label class="field-label">Прочее</label><input class="input-box num" type="text" readonly value="{{ rep.absent_other }}"></div>
+                </div>
+              </div>
+            </div>
+            {% if rep.attached_total > 0 %}
+            <div class="sub-panel">
+              <div class="sub-title">Прикомандированные (+{{ rep.attached_total }})</div>
+              <div class="mini-grid-6">
+                <div class="field-group"><label class="field-label">+ НК</label><input class="input-box num" type="text" readonly value="{{ rep.attached_nk }}"></div>
+                <div class="field-group"><label class="field-label">+ Дисп.</label><input class="input-box num" type="text" readonly value="{{ rep.attached_disp }}"></div>
+                <div class="field-group"><label class="field-label">+ КО</label><input class="input-box num" type="text" readonly value="{{ rep.attached_ko }}"></div>
+                <div class="field-group"><label class="field-label">+ Водители</label><input class="input-box num" type="text" readonly value="{{ rep.attached_drivers }}"></div>
+                <div class="field-group"><label class="field-label">+ Пожарные</label><input class="input-box num" type="text" readonly value="{{ rep.attached_firefighters }}"></div>
+              </div>
+            </div>
+            {% endif %}
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    </details>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

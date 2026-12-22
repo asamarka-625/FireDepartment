@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ admin.title }}</title>
+  <link rel="stylesheet" href="/admin/statics/css/tabler.min.css">
+</head>
+<body>
+<header class="navbar"><div class="container-xl">
+  <a class="navbar-brand" href="/admin/">{{ admin.title }}</a>
+  <a href="/dashboard">К дашборду</a>
+  <form method="post" action="/logout">
+    <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+    <button class="btn" type="submit">Выйти</button>
+  </form>
+</div></header>
+<main class="container-xl py-4">{% block content %}{% endblock %}</main>
+</body></html>

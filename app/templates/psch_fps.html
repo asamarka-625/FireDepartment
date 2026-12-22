@@ -1,0 +1,307 @@
+{% extends "base.html" %}
+{% block title %}{{ unit.short_name or unit.name }} — Привлечение в ФПС{% endblock %}
+{% block content %}
+<div class="content">
+  <div class="page-header">
+    <div>
+      <div class="psch-title-row">
+        <h1 class="page-title">{{ unit.short_name or unit.name }}</h1>
+        {% if unit.parent %}<span class="psch-pso-name">{{ unit.parent.short_name or unit.parent.name }}</span>{% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="tabs-bar">
+    <a class="tab-link" href="/psch/{{ unit.id }}?date={{ date_iso }}">Сведения по технике</a>
+    <a class="tab-link active" href="/psch/{{ unit.id }}/fps">Привлечение в ФПС</a>
+    <a class="tab-link" href="/psch/{{ unit.id }}/history">История записок</a>
+  </div>
+
+  {% if ok_msg %}<div class="alert alert-ok">{{ ok_msg }}</div>{% endif %}
+  {% if error_msg %}<div class="alert alert-err">{{ error_msg }}</div>{% endif %}
+
+  {% if report.kpis.overdue_open_cases > 0 %}
+  <div class="alert alert-warn">
+    Незакрытых записей за прошлые сутки: <strong>{{ report.kpis.overdue_open_cases }}</strong> — укажите время возврата.
+  </div>
+  {% endif %}
+
+  {% if can_edit_unit %}
+  {% set cf = create_form or {} %}
+  {% set cf_vid = cf.get('vehicle_id', '') | string %}
+  {% set cf_ext_id = cf.get('external_unit_id', '') | string %}
+  {% set cf_ext_other = cf.get('external_unit_other', '') %}
+  <div class="card-block fps-entry-card">
+    <div class="card-header">Новый выезд в ФПС</div>
+    <div class="card-body">
+      <form method="post" action="/fps/create" class="fps-entry-grid">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="return_to" value="{{ return_to }}">
+        <input type="hidden" name="return_qs" value="{{ return_qs }}">
+        <input type="hidden" name="unit_id" value="{{ unit.id }}">
+
+        <label class="field-group">
+          <span class="field-label">Техника</span>
+          <select class="input-box" name="vehicle_id" required>
+            {% for v in unit_vehicles %}
+            <option value="{{ v.id }}" {% if cf_vid == (v.id | string) %}selected{% endif %}>{{ v.label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+
+        <div class="field-group fps-combo js-fps-combo">
+          <span class="field-label">Подразделение ФПС</span>
+          {% set ns = namespace(init_label='') %}
+          {% if cf_ext_id == 'other' %}
+            {% set ns.init_label = cf_ext_other %}
+          {% elif cf_ext_id %}
+            {% for ext in report.external_units %}
+              {% if (ext.id | string) == cf_ext_id %}{% set ns.init_label = ext.name %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          <input
+            type="text"
+            class="input-box js-fps-combo-input"
+            value="{{ ns.init_label }}"
+            placeholder="Начните вводить часть ФПС…"
+            autocomplete="off"
+            required
+          >
+          <input type="hidden" name="external_unit_id" class="js-fps-combo-id" value="{{ cf_ext_id }}">
+          <input type="hidden" name="external_unit_other" class="js-fps-combo-other" value="{{ cf_ext_other }}">
+          <div class="fps-combo-menu js-fps-combo-menu hidden"></div>
+        </div>
+        <script id="fps-ext-options" type="application/json">[{% for ext in report.external_units %}{"id":{{ ext.id }},"code":{{ ext.code | tojson }},"name":{{ ext.name | tojson }},"district":{{ (ext.district or '') | tojson }}}{% if not loop.last %},{% endif %}{% endfor %}]</script>
+
+        <label class="field-group">
+          <span class="field-label">Дата выезда</span>
+          <input class="input-box" type="date" name="duty_date" value="{{ cf.get('duty_date', cur_date_iso) }}" max="{{ cur_date_iso }}" required>
+        </label>
+
+        <label class="field-group">
+          <span class="field-label">Выезд</span>
+          <input class="input-box num" type="time" name="start_time" value="{{ cf.get('start_time', '09:00') }}" required>
+        </label>
+
+        <label class="field-group">
+          <span class="field-label">Дата возврата</span>
+          <input class="input-box" type="date" name="end_date" value="{{ cf.get('end_date', '') }}" title="Оставьте пустым, если возврат в те же сутки">
+        </label>
+
+        <label class="field-group">
+          <span class="field-label">Возврат</span>
+          <input class="input-box num" type="time" name="end_time" value="{{ cf.get('end_time', '') }}" title="Пусто, если ещё на выезде">
+        </label>
+
+        <label class="field-group">
+          <span class="field-label">Пробег (км)</span>
+          <input class="input-box num" type="number" step="0.1" min="0" name="mileage_km" value="{{ cf.get('mileage_km', '') }}" placeholder="при возврате">
+        </label>
+
+        <label class="field-group">
+          <span class="field-label">Примечание</span>
+          <input class="input-box" type="text" name="note" value="{{ cf.get('note', '') }}" maxlength="1000" placeholder="Причина">
+        </label>
+
+        <button type="submit" class="btn btn-primary">Добавить</button>
+      </form>
+    </div>
+  </div>
+  {% endif %}
+
+  {% set f = report.filters %}
+  <div class="panel-card filter-card" style="margin-bottom:14px;">
+    <form id="fps-filter-form" method="get" action="/psch/{{ unit.id }}/fps" class="filter-bar">
+      <div class="seg-group">
+        <button type="button" class="seg-btn" data-fps-range="today">Сегодня</button>
+        <button type="button" class="seg-btn" data-fps-range="month">Месяц</button>
+        <button type="button" class="seg-btn" data-fps-range="year">Год</button>
+      </div>
+      <label class="filter-field">
+        <span>с</span>
+        <input class="ctrl-input js-auto-submit" type="date" name="date_from" value="{{ f.date_from }}" max="{{ cur_date_iso }}" required>
+      </label>
+      <label class="filter-field">
+        <span>по</span>
+        <input class="ctrl-input js-auto-submit" type="date" name="date_to" value="{{ f.date_to }}" max="{{ cur_date_iso }}" required>
+      </label>
+      <label class="check-label">
+        <input class="js-auto-submit" type="checkbox" name="only_open" value="1" {% if f.only_open %}checked{% endif %}>
+        Только незакрытые
+      </label>
+      <span class="filter-right muted-text txt-xs">Записей: {{ report.records | length }}</span>
+    </form>
+  </div>
+
+  <div class="fps-table-wrap">
+    {% if report.records %}
+    <table class="simple-table" style="min-width:860px;">
+      <thead>
+        <tr>
+          <th>Техника</th>
+          <th>Часть ФПС</th>
+          <th>Выезд</th>
+          <th>Возврат</th>
+          <th class="num-cell">Л/С</th>
+          <th class="num-cell">Пробег</th>
+          <th class="num-cell">Маш.-ч</th>
+          <th class="num-cell">Чел.-ч</th>
+          <th>Статус</th>
+          {% if can_edit_unit %}<th style="text-align:right;">Действия</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% set active_ext_ids = report.external_units | map(attribute='id') | list %}
+        {% set active_veh_ids = unit_vehicles | map(attribute='id') | list %}
+        {% for rec in report.records %}
+        {% set is_editing = (error_rec_id == rec.id and edit_form is not none) %}
+        {% set ef = edit_form if is_editing else {} %}
+        {% set v_cls = 'hidden' if is_editing else '' %}
+        {% set e_cls = '' if is_editing else 'hidden' %}
+        {% set ef_ext_val = ef.get('external_unit_id', rec.external_unit_id | string if rec.external_unit_id is not none else 'other') | string %}
+        {% set ef_ext_other = ef.get('external_unit_other', rec.external_unit_other or '') %}
+        {% set ef_vid = ef.get('vehicle_id', rec.vehicle_id | string) | string %}
+        <tr class="{% if rec.is_open %}fps-row-open{% endif %}">
+          <td>
+            <div class="fps-view-{{ rec.id }} {{ v_cls }}">
+              <div class="veh-type">{{ rec.veh_code }}</div>
+              <div class="veh-meta">{{ rec.veh_model }}{% if rec.veh_plate %} · {{ rec.veh_plate }}{% endif %}{% if rec.note %} · {{ rec.note }}{% endif %}</div>
+            </div>
+            {% if rec.can_edit_row %}
+            <select form="fps-edit-form-{{ rec.id }}" class="inline-select fps-edit-{{ rec.id }} {{ e_cls }}" name="vehicle_id" required>
+              {% if rec.vehicle_id not in active_veh_ids %}
+              <option value="{{ rec.vehicle_id }}" {% if ef_vid == (rec.vehicle_id | string) %}selected{% endif %}>{{ rec.veh_code }} · {{ rec.veh_model }} (выведена)</option>
+              {% endif %}
+              {% for v in unit_vehicles %}
+              <option value="{{ v.id }}" {% if ef_vid == (v.id | string) %}selected{% endif %}>{{ v.label }}</option>
+              {% endfor %}
+            </select>
+            {% endif %}
+          </td>
+
+          <td>
+            <strong class="fps-view-{{ rec.id }} {{ v_cls }}">{{ rec.external_label }}</strong>
+            {% if rec.can_edit_row %}
+            <div class="fps-edit-{{ rec.id }} {{ e_cls }} js-fps-ext-wrap">
+              <select form="fps-edit-form-{{ rec.id }}" class="inline-select js-fps-ext-select" name="external_unit_id" required>
+                {% if rec.external_unit_id and rec.external_unit_id not in active_ext_ids %}
+                <option value="{{ rec.external_unit_id }}" {% if ef_ext_val == (rec.external_unit_id | string) %}selected{% endif %}>{{ rec.external_label }} (отключена)</option>
+                {% endif %}
+                {% for ext in report.external_units %}
+                <option value="{{ ext.id }}" {% if ef_ext_val == (ext.id | string) %}selected{% endif %}>{{ ext.name }}</option>
+                {% endfor %}
+                <option value="other" {% if ef_ext_val == 'other' %}selected{% endif %}>Другая…</option>
+              </select>
+              <input
+                form="fps-edit-form-{{ rec.id }}"
+                class="inline-input js-fps-ext-other {% if ef_ext_val != 'other' %}hidden{% endif %}"
+                type="text"
+                name="external_unit_other"
+                value="{{ ef_ext_other }}"
+                placeholder="Название части ФПС"
+                maxlength="150"
+                {% if ef_ext_val == 'other' %}required{% endif %}
+                style="margin-top:4px;"
+              >
+            </div>
+            {% endif %}
+          </td>
+
+          <td class="tabular-nums">
+            <div class="fps-view-{{ rec.id }} {{ v_cls }}">{{ rec.duty_date | ru_date }} {{ rec.start_hhmm }}</div>
+            {% if rec.can_edit_row %}
+            <div class="fps-close-inline fps-edit-{{ rec.id }} {{ e_cls }}">
+              <input form="fps-edit-form-{{ rec.id }}" class="inline-input" type="date" name="duty_date" value="{{ ef.get('duty_date', rec.duty_date_iso) }}" max="{{ cur_date_iso }}" required>
+              <input form="fps-edit-form-{{ rec.id }}" class="inline-input num" type="time" name="start_time" value="{{ ef.get('start_time', rec.start_hhmm) }}" required>
+            </div>
+            {% endif %}
+          </td>
+
+          <td class="tabular-nums">
+            <div class="fps-view-{{ rec.id }} {{ v_cls }}">
+              {% if rec.end_hhmm %}{{ rec.end_hhmm }}{% else %}<span class="muted-text">—</span>{% endif %}
+            </div>
+            {% if rec.can_edit_row %}
+            <div class="fps-close-inline fps-edit-{{ rec.id }} {{ e_cls }}">
+              <input form="fps-edit-form-{{ rec.id }}" class="inline-input" type="date" name="end_date" value="{{ ef.get('end_date', rec.duty_date_iso) }}">
+              <input form="fps-edit-form-{{ rec.id }}" class="inline-input num" type="time" name="end_time" value="{{ ef.get('end_time', rec.end_hhmm) }}" data-fps-end-input="{{ rec.id }}">
+            </div>
+            {% endif %}
+          </td>
+
+          <td class="num-cell">
+            <span class="fps-view-{{ rec.id }} {{ v_cls }}">{{ rec.crew_count }}</span>
+            {% if rec.can_edit_row %}
+            <input form="fps-edit-form-{{ rec.id }}" class="inline-input num fps-edit-{{ rec.id }} {{ e_cls }}" type="number" min="0" name="crew_count" value="{{ ef.get('crew_count', rec.crew_count) }}" style="width:68px;">
+            {% endif %}
+          </td>
+
+          <td class="num-cell">
+            <span class="fps-view-{{ rec.id }} {{ v_cls }}">{% if rec.mileage_km is not none %}{{ "%.1f"|format(rec.mileage_km) }}{% else %}—{% endif %}</span>
+            {% if rec.can_edit_row %}
+            <input form="fps-edit-form-{{ rec.id }}" class="inline-input num fps-edit-{{ rec.id }} {{ e_cls }}" type="number" step="0.1" min="0" name="mileage_km" value="{{ ef.get('mileage_km', '' if rec.mileage_km is none else rec.mileage_km) }}" placeholder="км" style="width:76px;">
+            {% endif %}
+          </td>
+
+          <td class="num-cell">
+            {% if rec.vehicle_hours is not none %}{{ "%.2f"|format(rec.vehicle_hours) }}{% else %}—{% endif %}
+          </td>
+
+          <td class="num-cell">
+            {% if rec.person_hours is not none %}{{ "%.2f"|format(rec.person_hours) }}{% else %}—{% endif %}
+          </td>
+
+          <td>
+            {% if rec.is_open %}
+              <span class="status-pill st-res">На выезде</span>
+            {% else %}
+              <span class="status-pill st-on">Закрыт</span>
+            {% endif %}
+            {% if rec.can_edit_row %}
+            <input form="fps-edit-form-{{ rec.id }}" class="inline-input fps-edit-{{ rec.id }} {{ e_cls }}" type="text" name="note" value="{{ ef.get('note', rec.note) }}" maxlength="1000" placeholder="Примечание" style="margin-top:4px;">
+            {% endif %}
+          </td>
+
+          {% if can_edit_unit %}
+          <td>
+            <div class="fps-actions">
+              {% if rec.can_edit_row %}
+              <button
+                type="button"
+                class="btn {% if rec.is_open %}btn-secondary{% else %}btn-ghost{% endif %} btn-sm fps-view-{{ rec.id }} {{ v_cls }}"
+                data-fps-edit-row="{{ rec.id }}"
+                data-focus-end="{{ '1' if rec.is_open else '0' }}"
+              >{% if rec.is_open %}Закрыть{% else %}Изменить{% endif %}</button>
+              <form method="post" action="/fps/{{ rec.id }}/delete" class="fps-view-{{ rec.id }} {{ v_cls }}" style="margin:0;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="return_to" value="{{ return_to }}">
+                <input type="hidden" name="return_qs" value="{{ return_qs }}">
+                <button type="submit" class="btn-link-danger" onclick="return confirm('Удалить запись?');">Удалить</button>
+              </form>
+              <button form="fps-edit-form-{{ rec.id }}" type="submit" class="btn btn-primary btn-sm fps-edit-{{ rec.id }} {{ e_cls }}">Сохранить</button>
+              <button type="button" class="btn btn-secondary btn-sm fps-edit-{{ rec.id }} {{ e_cls }}" data-fps-cancel-row="{{ rec.id }}">Отмена</button>
+              {% endif %}
+            </div>
+          </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    {% for rec in report.records %}
+      {% if rec.can_edit_row %}
+      <form id="fps-edit-form-{{ rec.id }}" method="post" action="/fps/{{ rec.id }}/update" style="display:none;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="return_to" value="{{ return_to }}">
+        <input type="hidden" name="return_qs" value="{{ return_qs }}">
+      </form>
+      {% endif %}
+    {% endfor %}
+    {% else %}
+    <div style="padding:18px 16px;" class="muted-text">Записей за выбранный период нет.</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/fps.js?v={{ static_v }}"></script>{% endblock %}

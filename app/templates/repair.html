@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}Отчёт по ремонту — Строевая записка{% endblock %}
+{% block content %}
+<div class="page-wrap" id="repairs-app">
+  <div class="report-header">
+    <div class="header-left">
+      <h1 class="page-title">Отчёт по ремонту</h1>
+      <span class="badge-mode-current">Текущий · на дату</span>
+      <span id="rep-date-label" class="muted-text txt-sm tabular-nums">{{ repairs_v2.meta.selected_date_genitive }}</span>
+    </div>
+    <a id="rep-excel-btn" class="export-btn" href="{{ excel_url }}">Скачать Excel</a>
+  </div>
+
+  {% include "_tech_subnav.html" %}
+
+  <!-- Единая панель фильтров (Паттерн A) -->
+  <div class="panel-card filter-card">
+    <div class="filter-bar">
+      <label class="filter-field">
+        <span>Дата:</span>
+        <input id="rep-date" class="ctrl-input" type="date" value="{{ repairs_v2.meta.selected_date }}" max="{{ repairs_v2.meta.current_duty_date }}">
+      </label>
+      {% if repairs_v2.meta.scope == 'garrison' %}
+      <label class="filter-field">
+        <span>ПСО:</span>
+        <select id="rep-pso" class="ctrl-input">
+          <option value="0">Все ПСО</option>
+          {% for p in repairs_v2.meta.scope_psos %}
+          <option value="{{ p.id }}" {% if repairs_v2.meta.selected_pso_id == p.id %}selected{% endif %}>{{ p.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      {% endif %}
+      <div class="filter-right">
+        <div class="seg-group" id="rep-days-seg">
+          <button type="button" class="seg-btn {% if repairs_v2.meta.min_days == 0 %}is-active{% endif %}" data-min="0">Все</button>
+          <button type="button" class="seg-btn {% if repairs_v2.meta.min_days == 15 %}is-active{% endif %}" data-min="15">&gt; 15 сут.</button>
+          <button type="button" class="seg-btn {% if repairs_v2.meta.min_days == 30 %}is-active{% endif %}" data-min="30">&gt; 30 сут.</button>
+        </div>
+        <label class="check-label">
+          <input id="rep-show-empty" type="checkbox" {% if repairs_v2.meta.show_empty %}checked{% endif %}>
+          Показать части без ремонта
+        </label>
+        <label class="check-label">
+          <input id="rep-include-other" type="checkbox" {% if repairs_v2.meta.include_other %}checked{% endif %}>
+          Включать прочую технику
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <!-- Карточка KPI -->
+  <div class="panel-card">
+    <div style="display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:10px; margin-bottom:10px;">
+      <div>
+        <div class="kpi-label">Всего в ремонте</div>
+        <div style="margin-top:4px;">
+          <span id="rep-kpi-total" class="kpi-hero tabular-nums" style="font-size:28px;">0</span>
+          <span id="rep-kpi-fleet" class="kpi-unit tabular-nums">из 0 машин</span>
+        </div>
+      </div>
+      <span id="rep-kpi-pct" class="rbadge badge-err tabular-nums">0%</span>
+    </div>
+    <div class="progress-track">
+      <div id="rep-kpi-bar" class="progress-fill-err" style="width:0%;"></div>
+    </div>
+  </div>
+
+  <!-- Матрица «Сводка по подразделениям» -->
+  <div class="panel-card">
+    <div class="card-head">
+      <h2 class="sec-title">Сводка по подразделениям</h2>
+      <span class="txt-xs muted-text">Нажмите на ячейку для отбора машин ниже</span>
+    </div>
+    <div id="rep-matrix-wrap" class="table-scroll"></div>
+  </div>
+
+  <!-- Раскрывающийся блок «Техника в ремонте» (по клику по ячейке матрицы, выше длительного ремонта) -->
+  <div id="rep-selected-card" class="panel-card hidden">
+    <div class="card-head">
+      <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px;">
+        <h2 id="rep-sel-title" class="sec-title">Техника в ремонте (0)</h2>
+        <button id="rep-matrix-chip" type="button" class="filter-chip"></button>
+      </div>
+      <input id="rep-sel-search" class="ctrl-input" type="search" placeholder="Поиск по выбранной ячейке…" style="width:240px;">
+    </div>
+    <div id="rep-sel-wrap" class="table-scroll"></div>
+  </div>
+
+  <!-- Постоянный блок «Длительный ремонт» -->
+  <div class="panel-card">
+    <div class="card-head">
+      <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px;">
+        <h2 id="rep-list-title" class="sec-title">Длительный ремонт (0)</h2>
+        <span id="rep-list-sub" class="txt-xs muted-text">больше 15 суток</span>
+      </div>
+      <input id="rep-search" class="ctrl-input" type="search" placeholder="Поиск по машине, части, причине…" style="width:260px;">
+    </div>
+    <div id="rep-list-wrap" class="table-scroll"></div>
+  </div>
+</div>
+
+{% include "_vehicle_history_modal.html" %}
+
+<script id="repairs-init-data" type="application/json">{{ repairs_v2 | tojson }}</script>
+{% endblock %}
+{% block scripts %}<script src="/static/reports.js?v={{ static_v }}"></script>{% endblock %}

@@ -1,0 +1,696 @@
+{% extends "base.html" %}
+{% block title %}{{ unit.short_name or unit.name }} — Строевая записка{% endblock %}
+
+{% block content %}
+{% if no_archive_data %}
+<div class="psch-shell">
+  <div class="content">
+    <div class="page-header">
+      <div>
+        <div class="psch-title-row">
+          <h1 class="page-title">{{ unit.short_name or unit.name }}</h1>
+          {% if pso %}<span class="psch-pso-name">{{ pso.short_name or pso.name }}</span>{% endif %}
+        </div>
+        <div class="page-subtitle">
+          <span class="tabular-nums">{{ selected_date | ru_date }}</span>
+          <span class="status-inline is-none">Архив</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="tabs-bar">
+      <a class="tab-link active" href="/psch/{{ unit.id }}?date={{ date_iso }}">Сведения по технике</a>
+      <a class="tab-link" href="/psch/{{ unit.id }}/fps">Привлечение в ФПС</a>
+      <a class="tab-link" href="/psch/{{ unit.id }}/history">История записок</a>
+    </div>
+
+    {% if error_msg %}<div class="alert alert-err">{{ error_msg }}</div>{% endif %}
+    <div class="alert alert-info">
+      <strong>За эти сутки сведений нет.</strong> Строевая записка за {{ selected_date | ru_date }} по {{ unit.short_name }} не подавалась.
+    </div>
+  </div>
+  <div class="sticky-footer">
+    <div class="footer-hint">Архив за {{ selected_date | ru_date }}</div>
+    <a class="btn btn-secondary" href="/psch/{{ unit.id }}">Текущие сутки</a>
+  </div>
+</div>
+{% else %}
+
+{% set can_edit = not is_archive and user.role != 'VIEWER' and unit.is_active %}
+{% set incoming_rows = working | selectattr("redeployment_direction", "equalto", "INCOMING") | list %}
+
+{% set page_tag = "form" if can_edit else "div" %}
+<{{ page_tag }} id="psch-form" class="psch-shell {% if not can_edit %}read-only-mode{% endif %}" {% if can_edit %}method="post" action="/psch/{{ unit.id }}/submit"{% endif %} data-user="{{ user.id }}" data-unit="{{ unit.id }}" data-duty-iso="{{ date_iso }}" data-today-iso="{{ today_iso }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="duty_date" value="{{ date_iso }}">
+  <input type="hidden" name="state_hash" value="{{ state_hashes.state_hash if state_hashes else '' }}">
+  <input type="hidden" name="report_orig_hash" value="{{ state_hashes.report_hash if state_hashes else '' }}">
+  <input type="hidden" name="fleet_vehicle_ids" value="{{ state_hashes.fleet_ids | join(',') if state_hashes else '' }}">
+  {% if can_edit %}
+  <input type="hidden" name="use_extended_fields_present" value="1">
+  {% endif %}
+
+  <div class="content">
+    <div class="page-header">
+      <div>
+        <div class="psch-title-row">
+          <h1 class="page-title">{{ unit.short_name or unit.name }}</h1>
+          {% if pso %}<span class="psch-pso-name">{{ pso.short_name or pso.name }}</span>{% endif %}
+        </div>
+        <div class="page-subtitle">
+          <span class="tabular-nums">{{ selected_date | ru_date }}</span>
+          <span id="guard-subtitle-part" class="{% if not report.use_extended_fields %}hidden{% endif %}">Караул {{ report.guard_number }}</span>
+          {% if is_archive %}
+            <span class="status-inline is-none">Архив</span>
+          {% elif not unit.is_active %}
+            <span class="status-inline is-none">Отключена</span>
+          {% elif not report.is_submitted %}
+            <span class="status-inline is-none">Не подано</span>
+          {% elif report.needs_resubmit %}
+            <span class="status-inline is-warn">Требуется обновление</span>
+          {% else %}
+            {% set t_sub = report.updated_at or report.submitted_at %}
+            <span class="status-inline is-ok">Подано{% if t_sub %} {{ t_sub.strftime('%H:%M') }}{% endif %}</span>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <label id="toggle-ext-label" class="toggle-switch {% if report.use_extended_fields %}is-on{% endif %}">
+          <input
+            id="toggle-extended"
+            type="checkbox"
+            name="use_extended_fields"
+            value="1"
+            data-orig-extended="{{ '1' if report.use_extended_fields else '0' }}"
+            {% if report.use_extended_fields %}checked{% endif %}
+            {% if not can_edit %}disabled{% endif %}
+          >
+          <span class="toggle-track"></span>
+          <span>Дополнительные сведения</span>
+        </label>
+      </div>
+    </div>
+
+    <div class="tabs-bar">
+      <a class="tab-link active" href="/psch/{{ unit.id }}?date={{ date_iso }}">Сведения по технике</a>
+      <a class="tab-link" href="/psch/{{ unit.id }}/fps">Привлечение в ФПС</a>
+      <a class="tab-link" href="/psch/{{ unit.id }}/history">История записок</a>
+    </div>
+
+    {% if ok_msg %}<div class="alert alert-ok">{{ ok_msg }}</div>{% endif %}
+    {% if error_msgs and error_msgs | length > 1 %}
+    <div class="alert alert-err">
+      <strong>Проверьте заполнение формы:</strong>
+      <ul style="margin:4px 0 0 18px; padding:0;">
+        {% for msg in error_msgs %}
+        <li>{{ msg }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% elif error_msg %}
+    <div class="alert alert-err">{{ error_msg }}</div>
+    {% endif %}
+    <div id="client-submit-error" class="alert alert-err hidden"></div>
+
+    <div id="ext-disable-notice" class="alert alert-warn hidden">
+      Доп. сведения отключены: после обновления они не попадут в отчёты (числа в базе останутся).
+    </div>
+
+    {% if conflict_details %}
+    <div class="alert alert-warn">
+      <strong>Изменения в базе:</strong>
+      <ul style="margin:4px 0 0 18px; padding:0;">
+        {% for item in conflict_details %}
+        <li>{{ item }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+
+    {% if report.needs_resubmit %}
+    <div class="alert alert-warn">
+      <strong>Передача техники изменена</strong>{% if can_edit %} — проверьте расчёт и нажмите «Обновить записку».{% endif %}
+    </div>
+    {% endif %}
+
+    <div id="bal-live-warnings" class="alert alert-warn {% if not balances.warnings %}hidden{% endif %}">
+      <strong>Проверьте данные:</strong>
+      <ul id="bal-live-warnings-list" style="margin:4px 0 0 18px; padding:0;">
+        {% for w in balances.warnings %}
+        <li>{{ w }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+
+    <!-- Таблица техники -->
+    <div class="veh-table-wrap">
+      <table class="veh-table">
+        <colgroup>
+          {% if can_edit %}
+          <col style="width: 20%;">
+          <col style="width: 7.5%;">
+          <col style="width: 15.5%;">
+          <col style="width: 7.5%;">
+          <col style="width: 7.5%;">
+          <col style="width: 13%;">
+          <col style="width: 16%;">
+          <col style="width: 13%;">
+          {% else %}
+          <col style="width: 24%;">
+          <col style="width: 7%;">
+          <col style="width: 19%;">
+          <col style="width: 7%;">
+          <col style="width: 7%;">
+          <col style="width: 15%;">
+          <col style="width: 21%;">
+          {% endif %}
+        </colgroup>
+        <thead>
+          <tr>
+            <th>Техника</th>
+            <th class="num-cell">Ход</th>
+            <th>Старший на машине</th>
+            <th class="num-cell">Л/С</th>
+            <th class="num-cell">ГДЗС</th>
+            <th>Статус</th>
+            <th>Комментарий и дата</th>
+            {% if can_edit %}<th style="text-align:right;">Действия</th>{% endif %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in working %}
+          {% set vid = r.vehicle_id %}
+          {% set is_fire = r.category in ('MAIN', 'SPECIAL') %}
+          {% set is_err_row = (error_vid == vid) or (vid in error_vids) %}
+          {% set is_conf_row = (vid in conflict_vids) %}
+          {% set open_edit = is_err_row or is_conf_row %}
+          {% set leader_empty = (not r.crew_leader or r.crew_leader == '-') %}
+          {% set need_leader_dash = leader_empty and r.status == 'Включено' and is_fire %}
+          <tr
+            id="veh-row-{{ vid }}"
+            class="{% if open_edit %}row-editing {% endif %}{% if is_err_row %}row-error{% elif is_conf_row %}row-conflict{% endif %}"
+            data-vehicle-row="1"
+            data-vid="{{ vid }}"
+            data-type-id="{{ r.vehicle_type_id }}"
+            data-cat="{{ r.category }}"
+            data-short="{{ r.short_label }}"
+            data-label="{{ r.display_code }} ({{ r.plate_number or r.model }})"
+          >
+            <td>
+              <input type="hidden" name="v_{{ vid }}_orig_hash" value="{{ state_hashes.row_hashes.get(vid, '') if state_hashes else '' }}">
+              <div class="veh-type">
+                <span>{{ r.full_type_label }}</span>
+                {% if r.redeployment_direction == 'INCOMING' %}
+                  <span class="veh-badge-in">Из ПСЧ-{{ r.redeployment_peer_code }}</span>
+                {% endif %}
+              </div>
+              <div class="veh-meta">{{ r.model }}{% if r.plate_number %} · {{ r.plate_number }}{% endif %}</div>
+              {% if not can_edit and is_fire %}
+              <button type="button" class="btn-link-equip {% if not report.use_extended_fields %}hidden{% endif %}" data-toggle-equip="equip-row-{{ vid }}">Оснащение</button>
+              {% endif %}
+            </td>
+
+            <td class="num-cell">
+              {% if r.has_dispatch_order %}
+                <span id="view_order_{{ vid }}" class="v-view-{{ vid }} {% if open_edit %}hidden{% endif %}">{{ r.effective_dispatch_order or '—' }}</span>
+                <input id="v_{{ vid }}_dispatch_order" name="v_{{ vid }}_dispatch_order" data-vid="{{ vid }}" data-orig="{{ r.effective_dispatch_order or '' }}" class="inline-input num v-edit-{{ vid }} {% if not open_edit %}hidden{% endif %}" type="number" min="1" value="{{ r.effective_dispatch_order or '' }}">
+              {% endif %}
+            </td>
+
+            <td>
+              <span id="view_leader_{{ vid }}" class="v-view-{{ vid }} {% if open_edit %}hidden{% endif %} {% if leader_empty %}comment-muted{% endif %}">{{ '' if leader_empty and not need_leader_dash else (r.crew_leader if not leader_empty else '—') }}</span>
+              <input id="v_{{ vid }}_crew_leader" name="v_{{ vid }}_crew_leader" data-vid="{{ vid }}" data-orig="{{ '' if leader_empty else r.crew_leader }}" class="inline-input input-upper v-edit-{{ vid }} {% if not open_edit %}hidden{% endif %}" type="text" placeholder="—" value="{{ '' if leader_empty else r.crew_leader }}">
+            </td>
+
+            <td class="num-cell">
+              <span id="view_crew_{{ vid }}" class="v-view-{{ vid }} {% if open_edit %}hidden{% endif %}">{{ r.crew_count }}</span>
+              <input id="v_{{ vid }}_crew_count" name="v_{{ vid }}_crew_count" data-vid="{{ vid }}" data-orig="{{ r.crew_count }}" class="inline-input num v-edit-{{ vid }} {% if not open_edit %}hidden{% endif %}" type="number" min="0" value="{{ r.crew_count }}">
+            </td>
+
+            <td class="num-cell">
+              {% if is_fire %}
+              <span id="view_gdzs_{{ vid }}" class="v-view-{{ vid }} {% if open_edit %}hidden{% endif %}">{{ r.gdzs_count }}</span>
+              <input id="v_{{ vid }}_gdzs_count" name="v_{{ vid }}_gdzs_count" data-vid="{{ vid }}" data-orig="{{ r.gdzs_count }}" class="inline-input num v-edit-{{ vid }} {% if not open_edit %}hidden{% endif %}" type="number" min="0" value="{{ r.gdzs_count }}">
+              {% endif %}
+            </td>
+
+            <td>
+              {% set pill_cls = 'st-on' if r.status == 'Включено' else ('st-vp' if r.status == 'ВП' else ('st-res' if r.status.startswith('Резерв') else ('st-rem' if r.status == 'Ремонт' else 'st-other'))) %}
+              <span id="view_status_{{ vid }}" class="status-pill {{ pill_cls }} v-view-{{ vid }} {% if open_edit %}hidden{% endif %}">{{ r.status }}</span>
+              <div class="v-edit-{{ vid }} {% if not open_edit %}hidden{% endif %}">
+                <select id="v_{{ vid }}_status" name="v_{{ vid }}_status" data-vid="{{ vid }}" data-orig="{{ r.status }}" class="inline-select">
+                  {% for st in statuses %}
+                  <option value="{{ st }}" {% if st == r.status %}selected{% endif %}>{{ st }}</option>
+                  {% endfor %}
+                </select>
+                <div id="vp_wrap_{{ vid }}" class="{% if r.status != 'ВП' %}hidden{% endif %}" style="margin-top:4px;">
+                  <select id="v_{{ vid }}_vp_source_vehicle_id" name="v_{{ vid }}_vp_source_vehicle_id" data-vid="{{ vid }}" data-orig="{{ r.vp_source_vehicle_id or '' }}" class="inline-select">
+                    <option value="">Водитель пересаживается с…</option>
+                    {% for cand in working %}
+                      {% if cand.vehicle_id != vid %}
+                      {% set donor_ok = (cand.status == 'Включено' and cand.crew_count > 0) %}
+                      {% set is_sel = (cand.vehicle_id == r.vp_source_vehicle_id) %}
+                      <option
+                        value="{{ cand.vehicle_id }}"
+                        data-cand-vid="{{ cand.vehicle_id }}"
+                        data-code="{{ cand.display_code }}"
+                        {% if is_sel %}selected{% endif %}
+                        {% if not donor_ok and not is_sel %}hidden disabled{% endif %}
+                      >{{ cand.display_code }} ({{ cand.plate_number }}){% if not donor_ok and is_sel %} — недоступна{% endif %}</option>
+                      {% endif %}
+                    {% endfor %}
+                  </select>
+                </div>
+              </div>
+            </td>
+
+            <td>
+              <div class="v-view-{{ vid }} {% if open_edit %}hidden{% endif %}">
+                <div id="view_reason_{{ vid }}">
+                  {% if r.status == 'ВП' and r.vp_source_short_label %}пер. с {{ r.vp_source_short_label }}{% if r.comment_reason %}; {{ r.comment_reason }}{% endif %}{% elif r.comment_reason %}{{ r.comment_reason }}{% endif %}
+                </div>
+                <div id="view_date_{{ vid }}" class="comment-date">{{ r.comment_date | ru_date }}{% if r.status == 'Ремонт' and r.repair_expected_end_date %} (план до {{ r.repair_expected_end_date | ru_date }}){% endif %}</div>
+              </div>
+              <div class="comment-stack v-edit-{{ vid }} {% if not open_edit %}hidden{% endif %}">
+                <input id="v_{{ vid }}_comment_reason" name="v_{{ vid }}_comment_reason" data-vid="{{ vid }}" data-orig="{{ r.comment_reason or '' }}" class="inline-input" type="text" placeholder="Причина" value="{{ r.comment_reason or '' }}">
+                <input id="v_{{ vid }}_comment_date" name="v_{{ vid }}_comment_date" data-vid="{{ vid }}" data-orig="{{ r.comment_date.isoformat() if r.comment_date else '' }}" class="inline-input" type="date" title="Дата постановки" value="{{ r.comment_date.isoformat() if r.comment_date else '' }}">
+                <div id="repair_end_wrap_{{ vid }}" class="{% if r.status != 'Ремонт' %}hidden{% endif %}">
+                  <label class="repair-end-label" for="v_{{ vid }}_repair_expected_end_date">План окончания</label>
+                  <input id="v_{{ vid }}_repair_expected_end_date" name="v_{{ vid }}_repair_expected_end_date" data-vid="{{ vid }}" data-orig="{{ r.repair_expected_end_date.isoformat() if r.repair_expected_end_date else '' }}" class="inline-input" type="date" title="Примерная дата окончания ремонта" value="{{ r.repair_expected_end_date.isoformat() if r.repair_expected_end_date else '' }}">
+                </div>
+              </div>
+              <div id="row_warn_{{ vid }}" class="warn-banner-cell {% if not r.has_leftover_crew %}hidden{% endif %}">
+                {% if r.has_leftover_crew %}В «{{ r.status }}» указан экипаж {{ r.crew_count }}/{{ r.gdzs_count }} — в отчёт не попадёт{% endif %}
+              </div>
+            </td>
+
+            {% if can_edit %}
+            <td>
+              <div class="actions-col">
+                <button type="button" class="btn btn-ghost btn-sm v-view-{{ vid }} {% if open_edit %}hidden{% endif %}" data-edit-btn="{{ vid }}">Изменить</button>
+                {% if r.redeployment_direction == 'INCOMING' and r.redeployment_id and r.redeployment_id in can_return_ids %}
+                <button type="submit" form="return-form-{{ r.redeployment_id }}" class="btn btn-secondary btn-sm v-view-{{ vid }} {% if open_edit %}hidden{% endif %}">Вернуть</button>
+                {% endif %}
+                <div class="actions-edit-wrap v-edit-{{ vid }} {% if not open_edit %}hidden{% endif %}">
+                  <button type="button" class="btn btn-primary btn-sm" data-done-btn="{{ vid }}">Готово</button>
+                  <div class="actions-edit-sub">
+                    <button type="button" class="btn btn-secondary btn-sm" data-cancel-btn="{{ vid }}">Отмена</button>
+                    {% set has_targets = (same_pso_psch | length > 0) or (other_pso_psch | length > 0) %}
+                    {% set db_vp_locked = r.vp_source_vehicle_id or (working | selectattr("vp_source_vehicle_id", "equalto", vid) | list) %}
+                    {% set can_red = (r.redeployment_direction == 'NONE') and (r.status in redeploy_allowed_statuses) and has_targets and not db_vp_locked %}
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-sm"
+                      {% if not can_red %}disabled title="{% if not has_targets %}Нет других ПСЧ в ПСО{% elif db_vp_locked %}Сначала снимите связи ВП и подайте изменения{% else %}Нельзя передать в статусе «{{ r.status }}»{% endif %}"{% endif %}
+                      data-redeploy-btn="{{ vid }}"
+                      data-dir="{{ r.redeployment_direction }}"
+                      data-has-targets="{{ '1' if has_targets else '0' }}"
+                      data-db-vp-locked="{{ '1' if db_vp_locked else '0' }}"
+                      data-veh-label="{{ r.display_code }} ({{ r.model }} · {{ r.plate_number }})"
+                    >Передать</button>
+                  </div>
+                </div>
+              </div>
+            </td>
+            {% endif %}
+          </tr>
+
+          {% if is_fire %}
+          <tr id="equip-row-{{ vid }}" class="equip-row {% if not (open_edit and report.use_extended_fields) %}hidden{% endif %}">
+            <td colspan="{{ 8 if can_edit else 7 }}">
+              <div class="equip-title">Оснащение машины</div>
+              <div class="equip-grid">
+                <div class="equip-field">
+                  <label>СИЗОД возд. (расч.)</label>
+                  <input class="inline-input num" type="number" min="0" name="v_{{ vid }}_sizod_air_count" data-vid="{{ vid }}" data-orig="{{ r.sizod_air_count }}" value="{{ r.sizod_air_count }}" {% if not can_edit %}readonly{% endif %}>
+                </div>
+                <div class="equip-field">
+                  <label>СИЗОД кисл. (расч.)</label>
+                  <input class="inline-input num" type="number" min="0" name="v_{{ vid }}_sizod_oxygen_count" data-vid="{{ vid }}" data-orig="{{ r.sizod_oxygen_count }}" value="{{ r.sizod_oxygen_count }}" {% if not can_edit %}readonly{% endif %}>
+                </div>
+                <div class="equip-field">
+                  <label>ГАСИ</label>
+                  <input class="inline-input num" type="number" min="0" name="v_{{ vid }}_gasi_count" data-vid="{{ vid }}" data-orig="{{ r.gasi_count }}" value="{{ r.gasi_count }}" {% if not can_edit or r.redeployment_direction == "INCOMING" %}readonly{% endif %}>
+                </div>
+                <div class="equip-field">
+                  <label>Мотопомпа</label>
+                  <input class="inline-input num" type="number" min="0" name="v_{{ vid }}_motopump_count" data-vid="{{ vid }}" data-orig="{{ r.motopump_count }}" value="{{ r.motopump_count }}" {% if not can_edit or r.redeployment_direction == "INCOMING" %}readonly{% endif %}>
+                </div>
+                <div class="equip-field">
+                  <label>Л-1</label>
+                  <input class="inline-input num" type="number" min="0" name="v_{{ vid }}_suit_l1_count" data-vid="{{ vid }}" data-orig="{{ r.suit_l1_count }}" value="{{ r.suit_l1_count }}" {% if not can_edit or r.redeployment_direction == "INCOMING" %}readonly{% endif %}>
+                </div>
+                <div class="equip-field">
+                  <label>ТАСК</label>
+                  <input class="inline-input num" type="number" min="0" name="v_{{ vid }}_suit_task_count" data-vid="{{ vid }}" data-orig="{{ r.suit_task_count }}" value="{{ r.suit_task_count }}" {% if not can_edit or r.redeployment_direction == "INCOMING" %}readonly{% endif %}>
+                </div>
+                <div class="equip-field">
+                  <label>ТОК</label>
+                  <input class="inline-input num" type="number" min="0" name="v_{{ vid }}_suit_tok_count" data-vid="{{ vid }}" data-orig="{{ r.suit_tok_count }}" value="{{ r.suit_tok_count }}" {% if not can_edit or r.redeployment_direction == "INCOMING" %}readonly{% endif %}>
+                </div>
+                <div class="equip-field">
+                  <label>Гидрокостюмы</label>
+                  <input class="inline-input num" type="number" min="0" name="v_{{ vid }}_suit_hydro_count" data-vid="{{ vid }}" data-orig="{{ r.suit_hydro_count }}" value="{{ r.suit_hydro_count }}" {% if not can_edit or r.redeployment_direction == "INCOMING" %}readonly{% endif %}>
+                </div>
+                <div class="equip-field">
+                  <label>ПО (л)</label>
+                  <input class="inline-input num" type="number" min="0" name="v_{{ vid }}_foam_liters" data-vid="{{ vid }}" data-orig="{{ r.foam_liters }}" value="{{ r.foam_liters }}" {% if not can_edit or r.redeployment_direction == "INCOMING" %}readonly{% endif %}>
+                </div>
+              </div>
+              <div class="equip-reserve-block">
+                <div class="equip-subtitle">Резерв СИЗОД</div>
+                <div class="equip-grid">
+                  <div class="equip-field">
+                    <label>СИЗОД возд. (рез.)</label>
+                    <input class="inline-input num" type="number" min="0" name="v_{{ vid }}_sizod_air_reserve_count" data-vid="{{ vid }}" data-orig="{{ r.sizod_air_reserve_count }}" value="{{ r.sizod_air_reserve_count }}" {% if not can_edit %}readonly{% endif %}>
+                  </div>
+                  <div class="equip-field">
+                    <label>СИЗОД кисл. (рез.)</label>
+                    <input class="inline-input num" type="number" min="0" name="v_{{ vid }}_sizod_oxygen_reserve_count" data-vid="{{ vid }}" data-orig="{{ r.sizod_oxygen_reserve_count }}" value="{{ r.sizod_oxygen_reserve_count }}" {% if not can_edit %}readonly{% endif %}>
+                  </div>
+                </div>
+              </div>
+            </td>
+          </tr>
+          {% endif %}
+          {% endfor %}
+
+          {% if outgoing %}
+          <tr class="redeploy-divider-row">
+            <td colspan="{{ 8 if can_edit else 7 }}">Переданная техника</td>
+          </tr>
+          {% for r in outgoing %}
+          <tr class="redeploy-out-row">
+            <td>
+              <div class="veh-type">
+                <span>{{ r.full_type_label }}</span>
+                <span class="veh-badge-transfer">В ПСЧ-{{ r.redeployment_peer_code }}</span>
+              </div>
+              <div class="veh-meta">{{ r.model }}{% if r.plate_number %} · {{ r.plate_number }}{% endif %}</div>
+            </td>
+            <td class="num-cell">{{ r.dispatch_order if r.has_dispatch_order and r.dispatch_order else '' }}</td>
+            <td></td>
+            <td class="num-cell"></td>
+            <td class="num-cell"></td>
+            <td><span class="status-pill st-transferred">Передана</span></td>
+            <td>
+              {% if r.redeployment_start_date %}
+              <div class="comment-date">с {{ r.redeployment_start_date | ru_date }}</div>
+              {% endif %}
+            </td>
+            {% if can_edit %}
+            <td>
+              <div class="actions-col">
+                {% if r.redeployment_id and r.redeployment_id in can_return_ids %}
+                <button type="submit" form="return-form-{{ r.redeployment_id }}" class="btn btn-secondary btn-sm">Вернуть</button>
+                {% endif %}
+              </div>
+            </td>
+            {% endif %}
+          </tr>
+          {% endfor %}
+          {% endif %}
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Карточка 1: Смена и личный состав -->
+    <div class="card-block">
+      <div class="card-header">Смена и личный состав</div>
+      <div class="card-body">
+        <div class="base-grid-3">
+          <div class="field-group">
+            <label class="field-label">Во главе караула (НК / КО)</label>
+            <input class="input-box input-upper" type="text" name="guard_chief_fio" value="{{ report.guard_chief_fio }}" {% if not can_edit %}readonly{% endif %}>
+          </div>
+          <div class="field-group">
+            <label class="field-label">Диспетчер(ы) (через /)</label>
+            <input class="input-box input-upper" type="text" name="dispatcher_fio" value="{{ report.dispatcher_fio }}" {% if not can_edit %}readonly{% endif %}>
+          </div>
+          <div class="field-group">
+            <label class="field-label">Оперативная машина (время)</label>
+            <input class="input-box" type="text" name="operational_car_until" list="op-car-presets" placeholder="Пусто = Нет" value="{{ report.operational_car_until }}" {% if not can_edit %}readonly{% endif %}>
+            <datalist id="op-car-presets">
+              <option value="Сутки">
+              <option value="18:00">
+              <option value="20:00">
+              <option value="22:00">
+            </datalist>
+          </div>
+        </div>
+
+        <div class="staff-compact-row">
+          <div class="field-group">
+            <label class="field-label">По штату</label>
+            <input class="input-box num" type="number" min="0" name="staff_authorized" value="{{ report.staff_authorized }}" {% if not can_edit %}readonly{% endif %}>
+          </div>
+          <div class="field-group">
+            <label class="field-label">По списку</label>
+            <input class="input-box num" type="number" min="0" name="staff_listed" value="{{ report.staff_listed }}" {% if not can_edit %}readonly{% endif %}>
+          </div>
+          <div class="field-group">
+            <label class="field-label">Налицо</label>
+            <input class="input-box num" type="number" min="0" name="staff_present_regular" value="{{ report.staff_present_regular }}" {% if not can_edit %}readonly{% endif %}>
+          </div>
+          <div id="bal-combat" class="staff-combat-summary">
+            В боевом расчёте: <strong>{{ balances.combat_crew_total }}</strong> · ГДЗС: <strong>{{ balances.combat_gdzs_total }}</strong>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Карточка 2: Дополнительные сведения -->
+    <div id="extended-panel" class="card-block {% if not report.use_extended_fields %}hidden{% endif %}">
+      <div class="card-header">Дополнительные сведения · Караул № {{ report.guard_number }}</div>
+      <div class="card-body">
+        <div class="ext-compact-row">
+          <div class="field-group ext-w-num">
+            <label class="field-label">№ записки</label>
+            <input class="input-box num" type="number" min="1" name="report_number" value="{{ report.report_number }}" {% if not can_edit %}readonly{% endif %}>
+          </div>
+          <div class="field-group ext-w-foam">
+            <label class="field-label">ПО на складе (л)</label>
+            <input class="input-box num" type="number" min="0" name="foam_stock_liters" value="{{ report.foam_stock_liters }}" {% if not can_edit %}readonly{% endif %}>
+          </div>
+        </div>
+
+        <div class="staff-sections-2">
+          <div class="sub-panel">
+            <div class="sub-title">По должностям</div>
+            <div class="mini-grid-6">
+              <div class="field-group">
+                <label class="field-label">НК</label>
+                <input class="input-box num input-upper" type="text" name="nk_status" title="Число учитывается в составе. Любой текст, например КОМ или УЧ, считается за 0." maxlength="8" value="{{ report.nk_status }}" {% if not can_edit %}readonly{% endif %}>
+              </div>
+              <div class="field-group">
+                <label class="field-label">Дисп.</label>
+                <input class="input-box num" type="number" min="0" name="dispatchers_count" value="{{ report.dispatchers_count }}" {% if not can_edit %}readonly{% endif %}>
+              </div>
+              <div class="field-group">
+                <label class="field-label">КО</label>
+                <input class="input-box num" type="number" min="0" name="ko_count" value="{{ report.ko_count }}" {% if not can_edit %}readonly{% endif %}>
+              </div>
+              <div class="field-group">
+                <label class="field-label">Водители</label>
+                <input class="input-box num" type="number" min="0" name="drivers_count" value="{{ report.drivers_count }}" {% if not can_edit %}readonly{% endif %}>
+              </div>
+              <div class="field-group">
+                <label class="field-label">Пожарные</label>
+                <input class="input-box num" type="number" min="0" name="firefighters_count" value="{{ report.firefighters_count }}" {% if not can_edit %}readonly{% endif %}>
+              </div>
+            </div>
+            <div style="margin-top:8px;">
+              {% if can_edit %}
+              <input type="hidden" name="use_combat_roles_present" value="1">
+              {% endif %}
+              <label class="check-label" style="font-size:12px;">
+                <input id="use-combat-roles-toggle" type="checkbox" name="use_combat_roles" value="1" {% if report.use_combat_roles %}checked{% endif %} {% if not can_edit %}disabled{% endif %}>
+                Из них в боевом расчёте (для отрядной формы Word)
+              </label>
+              <div id="combat-roles-box" class="mini-grid-4 {% if not report.use_combat_roles %}hidden{% endif %}" style="margin-top:6px;">
+                <div class="field-group">
+                  <label class="field-label">КО (в БР)</label>
+                  <input class="input-box num" type="number" min="0" name="combat_ko_count" value="{{ report.combat_ko_count }}" {% if not can_edit %}readonly{% endif %}>
+                </div>
+                <div class="field-group">
+                  <label class="field-label">Водители (в БР)</label>
+                  <input class="input-box num" type="number" min="0" name="combat_drivers_count" value="{{ report.combat_drivers_count }}" {% if not can_edit %}readonly{% endif %}>
+                </div>
+                <div class="field-group">
+                  <label class="field-label">Пожарные (в БР)</label>
+                  <input class="input-box num" type="number" min="0" name="combat_firefighters_count" value="{{ report.combat_firefighters_count }}" {% if not can_edit %}readonly{% endif %}>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sub-panel">
+            <div class="sub-title">Отсутствуют</div>
+            <div class="mini-grid-4">
+              <div class="field-group">
+                <label class="field-label">Отпуск</label>
+                <input class="input-box num" type="number" min="0" name="absent_vacation" value="{{ report.absent_vacation }}" {% if not can_edit %}readonly{% endif %}>
+              </div>
+              <div class="field-group">
+                <label class="field-label">Болезнь</label>
+                <input class="input-box num" type="number" min="0" name="absent_sick" value="{{ report.absent_sick }}" {% if not can_edit %}readonly{% endif %}>
+              </div>
+              <div class="field-group">
+                <label class="field-label">Команд.</label>
+                <input class="input-box num" type="number" min="0" name="absent_trip" value="{{ report.absent_trip }}" {% if not can_edit %}readonly{% endif %}>
+              </div>
+              <div class="field-group">
+                <label class="field-label">Прочее</label>
+                <input class="input-box num" type="number" min="0" name="absent_other" value="{{ report.absent_other }}" {% if not can_edit %}readonly{% endif %}>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <details class="sub-panel details-panel" {% if report.attached_total > 0 %}open{% endif %}>
+          <summary class="sub-title">Прикомандированные (<span id="attached-total-display">+{{ report.attached_total }}</span>)</summary>
+          <div class="mini-grid-6" style="margin-top:8px;">
+            <div class="field-group">
+              <label class="field-label">+ НК</label>
+              <input class="input-box num" type="number" min="0" name="attached_nk" value="{{ report.attached_nk }}" {% if not can_edit %}readonly{% endif %}>
+            </div>
+            <div class="field-group">
+              <label class="field-label">+ Дисп.</label>
+              <input class="input-box num" type="number" min="0" name="attached_disp" value="{{ report.attached_disp }}" {% if not can_edit %}readonly{% endif %}>
+            </div>
+            <div class="field-group">
+              <label class="field-label">+ КО</label>
+              <input class="input-box num" type="number" min="0" name="attached_ko" value="{{ report.attached_ko }}" {% if not can_edit %}readonly{% endif %}>
+            </div>
+            <div class="field-group">
+              <label class="field-label">+ Водители</label>
+              <input class="input-box num" type="number" min="0" name="attached_drivers" value="{{ report.attached_drivers }}" {% if not can_edit %}readonly{% endif %}>
+            </div>
+            <div class="field-group">
+              <label class="field-label">+ Пожарные</label>
+              <input class="input-box num" type="number" min="0" name="attached_firefighters" value="{{ report.attached_firefighters }}" {% if not can_edit %}readonly{% endif %}>
+            </div>
+          </div>
+        </details>
+
+        <div class="balance-warns">
+          <div id="bal-listed" class="balance-pill-warn {% if balances.listed_diff == 0 %}hidden{% endif %}">
+            {% if balances.listed_diff != 0 %}
+              По списку: {{ balances.listed_calc }} из {{ report.staff_listed }} (расх. {{ balances.listed_diff | abs }})
+            {% endif %}
+          </div>
+          <div id="bal-roles" class="balance-pill-warn {% if balances.roles_diff == 0 %}hidden{% endif %}">
+            {% if balances.roles_diff != 0 %}
+              По должностям: {{ balances.roles_sum }} из {{ report.staff_present_regular }} (расх. {{ balances.roles_diff | abs }})
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <section class="card-block" aria-labelledby="approval-heading">
+      <div class="card-header" id="approval-heading">Утверждение записки ПСЧ в Word</div>
+      <div class="card-body">
+        <div class="staff-sections-2">
+          <label class="field-group">
+            <span class="field-label">Должность утверждающего</span>
+            <input class="input-box" type="text" name="approver_title" maxlength="200" value="{{ report.approver_title }}" {% if not can_edit %}readonly{% endif %}>
+          </label>
+          <label class="field-group">
+            <span class="field-label">ФИО утверждающего</span>
+            <input class="input-box" type="text" name="approver_fio" maxlength="120" value="{{ report.approver_fio }}" {% if not can_edit %}readonly{% endif %}>
+          </label>
+        </div>
+        <label class="field-group">
+          <span class="field-label">Ответственные по отряду</span>
+          <textarea class="input-box" name="responsible_officer" rows="2" maxlength="1000" placeholder="Должность и ФИО (можно несколько с новой строки)" {% if not can_edit %}readonly{% endif %}>{{ responsible_officer }}</textarea>
+        </label>
+        {% if can_edit %}
+        <div class="muted-text txt-xs">Первые два поля попадут в блок «УТВЕРЖДАЮ», ответственный по отряду — в раздел № 2. Изменения действуют только для этой ПСЧ на выбранные сутки.</div>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+
+  <!-- Закреплённый подвал -->
+  <div class="sticky-footer">
+    {% if is_archive %}
+      <div class="footer-hint">Архив за {{ selected_date | ru_date }}</div>
+      <a class="btn btn-secondary" href="/psch/{{ unit.id }}">Текущие сутки</a>
+    {% elif can_edit %}
+      <div class="footer-hint">
+        <span id="draft-status" class="footer-dirty {% if not draft %}hidden{% endif %}"><span class="dirty-dot"></span>Есть несохранённый черновик</span>
+        <span id="dirty-indicator" class="footer-dirty hidden"><span class="dirty-dot"></span>Есть несохранённые изменения</span>
+        <button type="button" id="clear-draft-btn" class="btn-reset-link js-clear-draft {% if not draft %}hidden{% endif %}">Отменить правки</button>
+      </div>
+      <div>
+        <button type="submit" class="btn-submit">
+          {% if report.is_submitted %}Обновить записку{% else %}Подать записку{% endif %}
+        </button>
+      </div>
+    {% else %}
+      <div class="footer-hint">Только просмотр</div>
+    {% endif %}
+  </div>
+</{{ page_tag }}>
+
+{% if can_edit %}
+<script id="draft-data" type="application/json">{{ (draft.fields if draft else {}) | tojson }}</script>
+<script defer src="/static/draft.js?v={{ static_v }}"></script>
+{% endif %}
+
+{% for r in incoming_rows + outgoing %}
+  {% if r.redeployment_id and r.redeployment_id in can_return_ids %}
+  <form id="return-form-{{ r.redeployment_id }}" method="post" action="/redeployments/{{ r.redeployment_id }}/return" style="display:none;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="redirect_unit_id" value="{{ unit.id }}">
+  </form>
+  {% endif %}
+{% endfor %}
+
+{% if can_edit %}
+<div id="redeploy-modal" class="modal-backdrop">
+  <div class="modal-card">
+    <div id="redeploy-modal-title" class="modal-head">Передача техники</div>
+    <form method="post" action="/psch/{{ unit.id }}/redeploy">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" id="redeploy_vehicle_id" name="vehicle_id" value="">
+      <div class="modal-body">
+        <div class="alert alert-info" style="margin:0; font-size:12px;">
+          Без л/с: статус станет «Резерв», экипаж 0/0.
+        </div>
+        <div class="field-group">
+          <label class="field-label">Принимающая ПСЧ</label>
+          <select class="input-box" name="to_unit_id" required>
+            {% if same_pso_psch %}
+            <optgroup label="Своё ПСО ({{ pso.short_name if pso else '' }})">
+              {% for target in same_pso_psch %}
+              <option value="{{ target.id }}">{{ target.short_name or target.name }}</option>
+              {% endfor %}
+            </optgroup>
+            {% endif %}
+            {% if other_pso_psch %}
+            <optgroup label="Другие ПСО">
+              {% for target in other_pso_psch %}
+              <option value="{{ target.id }}">{{ target.short_name or target.name }}</option>
+              {% endfor %}
+            </optgroup>
+            {% endif %}
+          </select>
+        </div>
+        <div class="field-group">
+          <label class="field-label">Возврат (пусто = в 09:00)</label>
+          <input class="input-box" type="date" name="end_duty_date" min="{{ cur_date_iso }}">
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-secondary" data-close-modal>Отмена</button>
+        <button type="submit" class="btn btn-primary">Передать</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

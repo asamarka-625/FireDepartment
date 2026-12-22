@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}История по технике — Строевая записка{% endblock %}
+{% block content %}
+<div class="page-wrap" id="history-app">
+  <div class="report-header">
+    <div class="header-left">
+      <h1 class="page-title">История по технике</h1>
+      <span class="badge-mode-analytics">Аналитика · за период</span>
+      <span id="th-range-label" class="muted-text txt-sm tabular-nums">{{ history_data.meta.date_from_ru }} – {{ history_data.meta.date_to_ru }}</span>
+    </div>
+  </div>
+
+  {% include "_tech_subnav.html" %}
+
+  <!-- Единая панель фильтров (Паттерн B) -->
+  <div class="panel-card filter-card">
+    <div class="filter-bar">
+      <div class="seg-group" id="th-preset-seg">
+        <button type="button" class="seg-btn" data-preset="month">Месяц</button>
+        <button type="button" class="seg-btn is-active" data-preset="quarter">Квартал</button>
+        <button type="button" class="seg-btn" data-preset="half">Полгода</button>
+        <button type="button" class="seg-btn" data-preset="year">Год</button>
+      </div>
+      <label class="filter-field">
+        <span>с</span>
+        <input id="th-from" class="ctrl-input" type="date" value="{{ history_data.meta.date_from }}" max="{{ history_data.meta.current_duty_date }}">
+      </label>
+      <label class="filter-field">
+        <span>по</span>
+        <input id="th-to" class="ctrl-input" type="date" value="{{ history_data.meta.date_to }}" max="{{ history_data.meta.current_duty_date }}">
+      </label>
+      {% if history_data.meta.scope == 'garrison' %}
+      <label class="filter-field">
+        <span>ПСО:</span>
+        <select id="th-pso" class="ctrl-input">
+          <option value="0">Все ПСО</option>
+          {% for p in history_data.meta.scope_psos %}
+          <option value="{{ p.id }}" {% if history_data.meta.selected_pso_id == p.id %}selected{% endif %}>{{ p.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      {% endif %}
+      {% if history_data.meta.scope != 'psch' %}
+      <label class="filter-field">
+        <span>ПСЧ:</span>
+        <select id="th-psch" class="ctrl-input">
+          <option value="0">Все ПСЧ</option>
+          {% for u in history_data.meta.scope_pschs %}
+          <option value="{{ u.id }}" data-pso="{{ u.pso_id }}" {% if history_data.meta.selected_psch_id == u.id %}selected{% endif %}>{{ u.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Таблица истории -->
+  <div class="panel-card">
+    <div class="card-head">
+      <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px;">
+        <h2 id="th-table-title" class="sec-title">Техника за период (0)</h2>
+        <select id="th-type" class="ctrl-input">
+          <option value="all">Все типы</option>
+          <option value="ac">АЦ</option>
+          <option value="aerial">АЛ и АКП</option>
+          <option value="special">Спецтехника</option>
+          <option value="other">Прочая (непожарная)</option>
+        </select>
+        <label class="check-label">
+          <input id="th-only-rep" type="checkbox">
+          Только с ремонтами
+        </label>
+        <label class="check-label">
+          <input id="th-include-other" type="checkbox" {% if history_data.meta.include_other %}checked{% endif %}>
+          Включать прочую технику
+        </label>
+      </div>
+      <input id="th-search" class="ctrl-input" type="search" placeholder="Поиск по машине, госномеру, части…" style="width:260px;">
+    </div>
+    <div id="th-table-wrap" class="table-scroll"></div>
+  </div>
+</div>
+
+{% include "_vehicle_history_modal.html" %}
+
+<script id="history-init-data" type="application/json">{{ history_data | tojson }}</script>
+{% endblock %}
+{% block scripts %}<script src="/static/reports.js?v={{ static_v }}"></script>{% endblock %}

@@ -1,0 +1,343 @@
+{% extends "base.html" %}
+{% block title %}{{ pso.name }} — Строевая записка{% endblock %}
+
+{% block content %}
+<div class="content">
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">{{ pso.short_name }}</h1>
+      <div class="page-subtitle">
+        <span class="duty-inline">
+          <input id="archive-date-picker" class="header-date-input" type="date" value="{{ date_iso }}" max="{{ cur_date_iso }}" title="Выбрать дату">
+        </span>
+        {% if is_archive %}<span class="status-inline is-none"><span class="tree-dot" style="background:var(--sz-tree-none-dot);"></span>Архив</span>{% endif %}
+      </div>
+    </div>
+  </div>
+
+  {% if ok_msg %}<div class="alert alert-ok">{{ ok_msg }}</div>{% endif %}
+  {% if error_msg %}<div class="alert alert-err">{{ error_msg }}</div>{% endif %}
+
+  <!-- Таблица подчинённых ПСЧ -->
+  {% if rows %}
+  <div class="table-wrap">
+    <table class="simple-table">
+      <thead>
+        <tr>
+          <th>Подразделение</th>
+          <th>Статус</th>
+          <th style="text-align:center;">По штату</th>
+          <th style="text-align:center;">По списку</th>
+          <th style="text-align:center;">Налицо</th>
+          <th style="text-align:center;">Боевой расчёт</th>
+          <th style="text-align:center;">ГДЗС</th>
+          <th style="text-align:right;"></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in rows %}
+        {% set r = item.report %}
+        <tr>
+          <td><strong>{{ item.unit.name }}</strong></td>
+          <td>
+            {% if r and r.is_submitted %}
+              {% if r.needs_resubmit %}
+                <span class="status-pill st-res">Обновить</span>
+              {% else %}
+                <span class="status-pill st-on">Подано</span>
+              {% endif %}
+            {% else %}
+              <span class="status-pill st-other">Не подано</span>
+            {% endif %}
+          </td>
+          <td class="num-cell">{{ r.staff_authorized if r and r.is_submitted else '' }}</td>
+          <td class="num-cell">{{ r.staff_listed if r and r.is_submitted else '' }}</td>
+          <td class="num-cell">
+            {% if r and r.is_submitted %}
+              {{ r.staff_present_regular }}{% if r.use_extended_fields and r.attached_total > 0 %}+{{ r.attached_total }}{% endif %}
+            {% endif %}
+          </td>
+          <td class="num-cell">{{ item.balances.combat_crew_total if r and r.is_submitted else '' }}</td>
+          <td class="num-cell">{{ item.balances.combat_gdzs_total if r and r.is_submitted else '' }}</td>
+          <td style="text-align:right;">
+            <a class="btn btn-secondary btn-sm" href="/psch/{{ item.unit.id }}?date={{ date_iso }}">Открыть</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  <!-- Собственная техника ПСО (учёт техники без ЛС и оснащения) -->
+  {% if pso_working or (pso_report and pso_report.is_submitted) %}
+  {% set has_any_order = (pso_working | selectattr("has_dispatch_order") | list | length) > 0 %}
+  {% set has_any_fire = (pso_working | selectattr("category", "in", ["MAIN", "SPECIAL"]) | list | length) > 0 %}
+  <div class="card-block {% if not can_edit %}read-only-mode{% endif %}">
+    <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+      <span>Техника {{ pso.short_name }}</span>
+      {% if pso_report and pso_report.is_submitted %}
+        <span class="status-pill st-on">Подано</span>
+      {% else %}
+        <span class="status-pill st-other">Не подано</span>
+      {% endif %}
+    </div>
+    {% if fleet_error_msgs and fleet_error_msgs | length > 1 %}
+    <div class="alert alert-err" style="margin:10px 14px 0;">
+      <ul style="margin:0; padding-left:18px;">
+        {% for msg in fleet_error_msgs %}<li>{{ msg }}</li>{% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+    {% set fleet_tag = "form" if (can_edit and pso_fleet_hashes) else "div" %}
+    <{{ fleet_tag }} {% if can_edit and pso_fleet_hashes %}method="post" action="/pso/{{ pso.id }}/fleet" id="pso-fleet-form"{% endif %} class="card-body" style="padding:0;">
+      {% if can_edit and pso_fleet_hashes %}
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="duty_date" value="{{ date_iso }}">
+      <input type="hidden" name="state_hash" value="{{ pso_fleet_hashes.state_hash }}">
+      <input type="hidden" name="report_orig_hash" value="{{ pso_fleet_hashes.report_hash }}">
+      <input type="hidden" name="fleet_vehicle_ids" value="{{ pso_fleet_hashes.fleet_ids | join(',') }}">
+      {% endif %}
+      <div class="table-wrap" style="border:none; margin:0;">
+        <table class="simple-table">
+          <thead>
+            <tr>
+              <th>Техника</th>
+              {% if has_any_order %}<th style="width:74px; text-align:center;">Ход</th>{% endif %}
+              <th style="width:165px;">Старший / водитель</th>
+              <th style="width:72px; text-align:center;">Л/С</th>
+              {% if has_any_fire %}<th style="width:72px; text-align:center;">ГДЗС</th>{% endif %}
+              <th style="width:170px;">Состояние</th>
+              <th>Причина / даты</th>
+              {% if can_edit %}<th style="width:105px;"></th>{% endif %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in pso_working %}
+            {% set vid = r.vehicle_id %}
+            {% set is_fire = r.category in ('MAIN', 'SPECIAL') %}
+            {% set open_edit = (vid in fleet_error_vids) %}
+            {% set pill_cls = 'st-on' if r.status == 'Включено' else ('st-vp' if r.status == 'ВП' else ('st-res' if r.status.startswith('Резерв') else ('st-rem' if r.status == 'Ремонт' else 'st-other'))) %}
+            <tr id="pso-veh-row-{{ vid }}" class="{% if open_edit %}row-error row-editing{% endif %}">
+              <td>
+                <div class="veh-type"><strong>{{ r.full_type_label }}</strong></div>
+                <div class="veh-meta">{{ r.model }}{% if r.plate_number %} · {{ r.plate_number }}{% endif %}</div>
+                {% if can_edit and pso_fleet_hashes %}
+                <input type="hidden" name="v_{{ vid }}_orig_hash" value="{{ pso_fleet_hashes.row_hashes.get(vid, '') }}">
+                {% endif %}
+              </td>
+              {% if has_any_order %}
+              <td class="num-cell">
+                {% if r.has_dispatch_order %}
+                  <span id="pso_view_order_{{ vid }}" class="pv-view-{{ vid }} {% if open_edit %}hidden{% endif %}">{{ r.dispatch_order or '—' }}</span>
+                  {% if can_edit %}
+                  <input id="pso_inp_order_{{ vid }}" class="inline-input num pv-edit-{{ vid }} {% if not open_edit %}hidden{% endif %}" type="number" min="1" name="v_{{ vid }}_dispatch_order" value="{{ r.dispatch_order or '' }}">
+                  {% endif %}
+                {% else %}—{% endif %}
+              </td>
+              {% endif %}
+              <td>
+                <span id="pso_view_leader_{{ vid }}" class="pv-view-{{ vid }} {% if open_edit %}hidden{% endif %}">{{ '' if r.crew_leader == '-' else r.crew_leader }}</span>
+                {% if can_edit %}
+                <input id="pso_inp_leader_{{ vid }}" class="inline-input input-upper pv-edit-{{ vid }} {% if not open_edit %}hidden{% endif %}" type="text" maxlength="120" name="v_{{ vid }}_crew_leader" value="{{ '' if r.crew_leader == '-' else r.crew_leader }}" placeholder="—">
+                {% endif %}
+              </td>
+              <td class="num-cell">
+                <span id="pso_view_crew_{{ vid }}" class="pv-view-{{ vid }} {% if open_edit %}hidden{% endif %}">{{ r.crew_count }}</span>
+                {% if can_edit %}
+                <input id="pso_inp_crew_{{ vid }}" class="inline-input num pv-edit-{{ vid }} {% if not open_edit %}hidden{% endif %}" type="number" min="0" name="v_{{ vid }}_crew_count" value="{{ r.crew_count }}">
+                {% endif %}
+              </td>
+              {% if has_any_fire %}
+              <td class="num-cell">
+                {% if is_fire %}
+                  <span id="pso_view_gdzs_{{ vid }}" class="pv-view-{{ vid }} {% if open_edit %}hidden{% endif %}">{{ r.gdzs_count }}</span>
+                  {% if can_edit %}
+                  <input id="pso_inp_gdzs_{{ vid }}" class="inline-input num pv-edit-{{ vid }} {% if not open_edit %}hidden{% endif %}" type="number" min="0" name="v_{{ vid }}_gdzs_count" value="{{ r.gdzs_count }}">
+                  {% endif %}
+                {% else %}—{% endif %}
+              </td>
+              {% endif %}
+              <td>
+                <span id="pso_view_status_{{ vid }}" class="status-pill {{ pill_cls }} pv-view-{{ vid }} {% if open_edit %}hidden{% endif %}">{{ r.status }}</span>
+                {% if can_edit %}
+                <div class="pv-edit-{{ vid }} {% if not open_edit %}hidden{% endif %}">
+                  <select id="pso_inp_status_{{ vid }}" class="inline-select pso-st-sel" data-vid="{{ vid }}" name="v_{{ vid }}_status">
+                    {% for st in statuses %}
+                    <option value="{{ st }}" {% if st == r.status %}selected{% endif %}>{{ st }}</option>
+                    {% endfor %}
+                  </select>
+                  <div id="pso_vp_wrap_{{ vid }}" class="{% if r.status != 'ВП' %}hidden{% endif %}" style="margin-top:4px;">
+                    <select class="inline-select" name="v_{{ vid }}_vp_source_vehicle_id">
+                      <option value="">Донор ВП…</option>
+                      {% for cand in pso_working %}
+                        {% if cand.vehicle_id != vid %}
+                        <option value="{{ cand.vehicle_id }}" {% if cand.vehicle_id == r.vp_source_vehicle_id %}selected{% endif %}>{{ cand.display_code }} ({{ cand.plate_number }})</option>
+                        {% endif %}
+                      {% endfor %}
+                    </select>
+                  </div>
+                </div>
+                {% endif %}
+              </td>
+              <td>
+                <div class="pv-view-{{ vid }} {% if open_edit %}hidden{% endif %}">
+                  <div id="pso_view_reason_{{ vid }}">{{ r.comment_reason or '' }}</div>
+                  <div id="pso_view_date_{{ vid }}" class="comment-date">{{ r.comment_date | ru_date }}{% if r.status == 'Ремонт' and r.repair_expected_end_date %} (план до {{ r.repair_expected_end_date | ru_date }}){% endif %}</div>
+                </div>
+                {% if can_edit %}
+                <div class="comment-stack pv-edit-{{ vid }} {% if not open_edit %}hidden{% endif %}">
+                  <input id="pso_inp_reason_{{ vid }}" class="inline-input" type="text" name="v_{{ vid }}_comment_reason" value="{{ r.comment_reason or '' }}" placeholder="Причина">
+                  <input class="inline-input" type="date" id="pso_cdate_{{ vid }}" name="v_{{ vid }}_comment_date" title="Дата постановки" value="{{ r.comment_date.isoformat() if r.comment_date else '' }}">
+                  <div id="pso_rend_wrap_{{ vid }}" class="{% if r.status != 'Ремонт' %}hidden{% endif %}">
+                    <label class="repair-end-label">План окончания</label>
+                    <input class="inline-input" type="date" id="pso_rend_{{ vid }}" name="v_{{ vid }}_repair_expected_end_date" title="Примерная дата окончания ремонта" value="{{ r.repair_expected_end_date.isoformat() if r.repair_expected_end_date else '' }}">
+                  </div>
+                </div>
+                {% endif %}
+              </td>
+              {% if can_edit %}
+              <td style="text-align:right;">
+                <button type="button" class="btn btn-ghost btn-sm pv-view-{{ vid }} {% if open_edit %}hidden{% endif %}" data-pso-edit="{{ vid }}">Изменить</button>
+                <button type="button" class="btn btn-primary btn-sm pv-edit-{{ vid }} {% if not open_edit %}hidden{% endif %}" data-pso-done="{{ vid }}">Готово</button>
+              </td>
+              {% endif %}
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if can_edit and pso_fleet_hashes %}
+      <div style="padding:12px 14px; border-top:1px solid var(--sz-border-default);">
+        <button type="submit" class="btn btn-primary">{{ 'Обновить сведения по технике' if (pso_report and pso_report.is_submitted) else 'Подать сведения по технике' }}</button>
+      </div>
+      {% endif %}
+    </{{ fleet_tag }}>
+  </div>
+  {% endif %}
+
+  <!-- Раздел № 2 ПСО -->
+  <div class="card-block {% if not can_edit %}read-only-mode{% endif %}">
+    <div class="card-header">Ответственные по отряду и подпись</div>
+    {% set meta_tag = "form" if can_edit else "div" %}
+    <{{ meta_tag }} {% if can_edit %}method="post" action="/pso/{{ pso.id }}/meta"{% endif %} class="card-body">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="duty_date" value="{{ date_iso }}">
+      <input type="hidden" name="meta_orig_hash" value="{{ meta_orig_hash }}">
+
+      <div class="staff-sections-2" style="margin-bottom:10px;">
+        <div class="field-group">
+          <label class="field-label">Должность утверждающего (Word)</label>
+          <input class="input-box" type="text" name="pso_approver_title" maxlength="200" value="{{ meta.pso_approver_title or pso.approver_title }}" {% if not can_edit %}readonly{% endif %}>
+        </div>
+        <div class="field-group">
+          <label class="field-label">ФИО утверждающего (Word)</label>
+          <input class="input-box" type="text" name="pso_approver_fio" maxlength="120" value="{{ meta.pso_approver_fio or pso.approver_fio }}" {% if not can_edit %}readonly{% endif %}>
+        </div>
+      </div>
+
+      <div style="display:grid; grid-template-columns: 1.8fr 1fr 1fr; gap:10px;">
+        <div class="field-group">
+          <label class="field-label">Ответственные по отряду</label>
+          <textarea class="input-box input-upper" name="responsible_officer" rows="2" maxlength="1000" placeholder="Можно несколько с новой строки" {% if not can_edit %}readonly{% endif %}>{{ meta.responsible_officer }}</textarea>
+        </div>
+        <div class="field-group">
+          <label class="field-label">ОД ПУС</label>
+          <input class="input-box" type="text" name="od_pus" value="{{ meta.od_pus }}" {% if not can_edit %}readonly{% endif %}>
+        </div>
+        <div class="field-group">
+          <label class="field-label">Подпись (головная ПСЧ)</label>
+          <select class="input-box" name="sign_psch_id" {% if not can_edit or not children %}disabled{% endif %}>
+            {% if not children %}<option value="">—</option>{% endif %}
+            {% for ch in children %}
+            <option value="{{ ch.id }}" {% if ch.id == (meta.sign_psch_id or pso.head_psch_id) %}selected{% endif %}>{{ ch.short_name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+
+      {% if can_edit %}
+      <div>
+        <button type="submit" class="btn btn-primary">Сохранить</button>
+      </div>
+      {% endif %}
+    </{{ meta_tag }}>
+  </div>
+</div>
+{% if can_edit and pso_working %}
+<script>
+(function () {
+  const fmtRu = (iso) => {
+    if (!iso) return "";
+    const p = iso.split("-");
+    return p.length === 3 ? `${p[2]}.${p[1]}.${p[0]}` : iso;
+  };
+  const pillClass = (st) => {
+    if (st === "Включено") return "st-on";
+    if (st === "ВП") return "st-vp";
+    if (st && st.startsWith("Резерв")) return "st-res";
+    if (st === "Ремонт") return "st-rem";
+    return "st-other";
+  };
+  const syncRowView = (vid) => {
+    const st = (document.getElementById(`pso_inp_status_${vid}`) || {}).value || "";
+    const pill = document.getElementById(`pso_view_status_${vid}`);
+    if (pill) {
+      pill.textContent = st;
+      pill.className = `status-pill ${pillClass(st)} pv-view-${vid}`;
+    }
+    const setV = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    const ord = document.getElementById(`pso_inp_order_${vid}`);
+    if (ord) setV(`pso_view_order_${vid}`, ord.value.trim() || "—");
+    const ldr = document.getElementById(`pso_inp_leader_${vid}`);
+    if (ldr) setV(`pso_view_leader_${vid}`, ldr.value.trim());
+    const cr = document.getElementById(`pso_inp_crew_${vid}`);
+    if (cr) setV(`pso_view_crew_${vid}`, cr.value.trim() || "0");
+    const gd = document.getElementById(`pso_inp_gdzs_${vid}`);
+    if (gd) setV(`pso_view_gdzs_${vid}`, gd.value.trim() || "0");
+    const rsn = document.getElementById(`pso_inp_reason_${vid}`);
+    if (rsn) setV(`pso_view_reason_${vid}`, rsn.value.trim());
+    const cd = (document.getElementById(`pso_cdate_${vid}`) || {}).value || "";
+    const rd = (document.getElementById(`pso_rend_${vid}`) || {}).value || "";
+    setV(`pso_view_date_${vid}`, cd ? (st === "Ремонт" && rd ? `${fmtRu(cd)} (план до ${fmtRu(rd)})` : fmtRu(cd)) : "");
+  };
+  document.querySelectorAll("[data-pso-edit]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const vid = btn.getAttribute("data-pso-edit");
+      const tr = document.getElementById(`pso-veh-row-${vid}`);
+      if (tr) tr.classList.add("row-editing");
+      document.querySelectorAll(`.pv-view-${vid}`).forEach((el) => el.classList.add("hidden"));
+      document.querySelectorAll(`.pv-edit-${vid}`).forEach((el) => el.classList.remove("hidden"));
+    });
+  });
+  document.querySelectorAll("[data-pso-done]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const vid = btn.getAttribute("data-pso-done");
+      syncRowView(vid);
+      const tr = document.getElementById(`pso-veh-row-${vid}`);
+      if (tr) tr.classList.remove("row-editing");
+      document.querySelectorAll(`.pv-edit-${vid}`).forEach((el) => el.classList.add("hidden"));
+      document.querySelectorAll(`.pv-view-${vid}`).forEach((el) => el.classList.remove("hidden"));
+    });
+  });
+  document.querySelectorAll(".pso-st-sel").forEach((sel) => {
+    sel.addEventListener("change", () => {
+      const vid = sel.getAttribute("data-vid");
+      const isRem = sel.value === "Ремонт";
+      const vpWrap = document.getElementById(`pso_vp_wrap_${vid}`);
+      const rendWrap = document.getElementById(`pso_rend_wrap_${vid}`);
+      if (vpWrap) vpWrap.classList.toggle("hidden", sel.value !== "ВП");
+      if (rendWrap) rendWrap.classList.toggle("hidden", !isRem);
+      if (isRem) {
+        const cd = document.getElementById(`pso_cdate_${vid}`);
+        if (cd && !cd.value) cd.value = "{{ today_iso }}";
+      } else {
+        const rd = document.getElementById(`pso_rend_${vid}`);
+        if (rd) rd.value = "";
+      }
+    });
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

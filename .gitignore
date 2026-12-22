@@ -1,20 +1,12 @@
-# Python
+.env
+.venv/
+data/
+backups/
 __pycache__/
 *.pyc
-*.pyo
-*.pyd
-
-# Venv
-.venv
-
-# Logs
-*.log
-
-# Файлы IDE
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
 .idea/
-.vs/
-
-# Other
-users.json
-table.xlsx
-init_db.py
+.vscode/

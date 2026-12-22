@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}Привлечение в ФПС — Строевая записка{% endblock %}
+{% block content %}
+<div class="page-wrap" id="fps-analytics-app">
+  <div class="report-header">
+    <div class="header-left">
+      <h1 class="page-title">Привлечение в ФПС</h1>
+      <span class="badge-mode-analytics">Аналитика · за период</span>
+      <span id="fps-range-label" class="muted-text txt-sm tabular-nums">{{ fps_data.meta.date_from_ru }} – {{ fps_data.meta.date_to_ru }}</span>
+    </div>
+    <a id="fps-excel-btn" class="export-btn" href="{{ excel_url }}">Скачать Excel</a>
+  </div>
+
+  {% if ok_msg %}<div class="alert alert-ok">{{ ok_msg }}</div>{% endif %}
+  {% if error_msg %}<div class="alert alert-err">{{ error_msg }}</div>{% endif %}
+
+  <!-- Единая панель фильтров (Паттерн B) -->
+  <div class="panel-card filter-card">
+    <div class="filter-bar">
+      <div class="seg-group" id="fps-preset-seg">
+        <button type="button" class="seg-btn is-active" data-preset="month">Месяц</button>
+        <button type="button" class="seg-btn" data-preset="quarter">Квартал</button>
+        <button type="button" class="seg-btn" data-preset="half">Полгода</button>
+        <button type="button" class="seg-btn" data-preset="year">Год</button>
+      </div>
+      <label class="filter-field">
+        <span>с</span>
+        <input id="fps-from" class="ctrl-input" type="date" value="{{ fps_data.meta.date_from }}" max="{{ fps_data.meta.current_duty_date }}">
+      </label>
+      <label class="filter-field">
+        <span>по</span>
+        <input id="fps-to" class="ctrl-input" type="date" value="{{ fps_data.meta.date_to }}" max="{{ fps_data.meta.current_duty_date }}">
+      </label>
+      {% if fps_data.meta.scope == 'garrison' %}
+      <label class="filter-field">
+        <span>ПСО:</span>
+        <select id="fps-pso" class="ctrl-input">
+          <option value="0">Все ПСО</option>
+          {% for p in fps_data.meta.scope_psos %}
+          <option value="{{ p.id }}" {% if fps_data.meta.selected_pso_id == p.id %}selected{% endif %}>{{ p.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      {% endif %}
+      {% if fps_data.meta.scope != 'psch' %}
+      <label class="filter-field">
+        <span>ПСЧ:</span>
+        <select id="fps-psch" class="ctrl-input">
+          <option value="0">Все ПСЧ</option>
+          {% for u in fps_data.meta.scope_pschs %}
+          <option value="{{ u.id }}" data-pso="{{ u.pso_id }}" {% if fps_data.meta.selected_psch_id == u.id %}selected{% endif %}>{{ u.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- 4 KPI в ряд -->
+  <div class="kpi-grid-3" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));">
+    <div class="panel-card kpi-card">
+      <div class="kpi-label">Случаев</div>
+      <div id="fps-kpi-cases" class="kpi-hero tabular-nums" style="font-size:28px;">0</div>
+    </div>
+    <div class="panel-card kpi-card">
+      <div class="kpi-label">Машино-часы</div>
+      <div id="fps-kpi-mh" class="kpi-hero tabular-nums" style="font-size:28px;">0 ч</div>
+    </div>
+    <div class="panel-card kpi-card">
+      <div class="kpi-label">Человеко-часы</div>
+      <div id="fps-kpi-ph" class="kpi-hero tabular-nums" style="font-size:28px;">0 ч</div>
+    </div>
+    <div class="panel-card kpi-card">
+      <div class="kpi-label">Пробег</div>
+      <div id="fps-kpi-km" class="kpi-hero tabular-nums" style="font-size:28px;">0 км</div>
+    </div>
+  </div>
+
+  <!-- График «Динамика по месяцам» -->
+  <div class="panel-card">
+    <div class="card-head">
+      <h2 id="fps-chart-title" class="sec-title">Динамика по месяцам</h2>
+      <span class="txt-xs muted-text">Нажмите на месяц для отбора, повторный клик — весь год</span>
+    </div>
+    <div id="fps-mchart" class="fps-chart-wrap" style="margin:6px 0;"></div>
+    <div id="fps-mchart-legend" class="legend-inline hidden" style="margin-top:8px;">
+      <span class="legend-item"><span class="stat-dot" style="background:var(--sem-info);"></span>Выбранный период</span>
+      <span class="legend-item"><span class="stat-dot" style="background:rgba(117, 163, 201, 0.32);"></span>Остальные месяцы года</span>
+    </div>
+  </div>
+
+  <!-- Таблица «По подразделениям» -->
+  <div class="panel-card">
+    <div class="card-head">
+      <h2 class="sec-title">По подразделениям</h2>
+    </div>
+    <div id="fps-units-wrap" class="table-scroll"></div>
+  </div>
+
+  <!-- Таблица «Рейтинг частей ФПС» -->
+  <div class="panel-card">
+    <div class="card-head">
+      <h2 class="sec-title">Рейтинг частей ФПС</h2>
+    </div>
+    <div id="fps-ext-wrap" class="table-scroll"></div>
+  </div>
+</div>
+
+<script id="fps-init-data" type="application/json">{{ fps_data | tojson }}</script>
+{% endblock %}
+{% block scripts %}<script src="/static/reports.js?v={{ static_v }}"></script>{% endblock %}

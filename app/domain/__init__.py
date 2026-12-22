@@ -1,0 +1,51 @@
+"""Чистое доменное ядро бизнес-правил и расчётов без зависимостей от FastAPI и SQLAlchemy."""
+
+from app.domain.enums import (
+    ACTIVE_COMBAT_STATUSES,
+    CLEAR_COMMENT_TARGET_STATUSES,
+    FIRE_CATEGORIES,
+    REDEPLOY_ALLOWED_STATUSES,
+    RESERVE_PLUS_TO1_STATUSES,
+    RESERVE_STATUSES,
+    VEHICLE_STATUSES,
+    FpsAuditAction,
+    RedeploymentDirection,
+    RedeploymentStatus,
+    UnitType,
+    UserRole,
+    VehicleCategory,
+    VehicleKind,
+    VehicleStatus,
+)
+from app.domain.exceptions import (
+    ConflictError,
+    DomainError,
+    ForbiddenError,
+    NotFoundError,
+    RateLimitError,
+    ValidationError,
+)
+
+__all__ = [
+    "ACTIVE_COMBAT_STATUSES",
+    "CLEAR_COMMENT_TARGET_STATUSES",
+    "FIRE_CATEGORIES",
+    "REDEPLOY_ALLOWED_STATUSES",
+    "RESERVE_PLUS_TO1_STATUSES",
+    "RESERVE_STATUSES",
+    "VEHICLE_STATUSES",
+    "ConflictError",
+    "DomainError",
+    "ForbiddenError",
+    "FpsAuditAction",
+    "NotFoundError",
+    "RateLimitError",
+    "RedeploymentDirection",
+    "RedeploymentStatus",
+    "UnitType",
+    "UserRole",
+    "ValidationError",
+    "VehicleCategory",
+    "VehicleKind",
+    "VehicleStatus",
+]

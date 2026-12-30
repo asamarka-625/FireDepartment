@@ -308,7 +308,7 @@ async def sql_get_all_machineries(
             sa.select(Machinery)
             .join(Machinery.section)
             .options(
-                so.joinedload(Machinery.section),
+                so.joinedload(Machinery.section).joinedload(Section.department),
                 so.joinedload(Machinery.maintenance)
             )
             .order_by(Section.title, Machinery.id)
@@ -326,6 +326,9 @@ async def sql_get_all_machineries(
             relocation = relocations.get(m.id)
 
             machineries.append({
+                "department_id": m.section.department_id,
+                "department": m.section.department.title,
+                "section_id": m.section_id,
                 "section": m.section.title,
                 "title": m.title,
                 "model": m.model,

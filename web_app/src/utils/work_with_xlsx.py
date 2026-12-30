@@ -1,14 +1,15 @@
 # Внешние зависимости
-from typing import Literal, Any, List, Dict, Optional, TYPE_CHECKING
+from typing import Literal, Any, List, Dict, TYPE_CHECKING
 from datetime import datetime
 from zoneinfo import ZoneInfo
+import re
+from itertools import groupby
 from io import BytesIO
 from openpyxl import load_workbook
 from openpyxl.styles import Font, PatternFill, Border, Side, Alignment
 # Внутренние модули
 from web_app.src.core import cfg
 from web_app.src.utils.sorting import sort_machinery, is_special, machinery_sort_key
-from web_app.src.utils.machinery_rules import machinery_label
 
 if TYPE_CHECKING:
     # Только для аннотаций (schemas импортируют utils.machinery_rules — избегаем циклического импорта)
@@ -20,6 +21,12 @@ MONTHS_RU = {
     5: "мая", 6: "июня", 7: "июля", 8: "августа",
     9: "сентября", 10: "октября", 11: "ноября", 12: "декабря"
 }
+
+
+def section_sort_key(title: str) -> tuple[bool, int, str]:
+    name = title.strip().casefold().replace("ё", "е")
+    number = re.search(r"\d+", name)
+    return number is None, int(number.group()) if number else 0, name
 
 
 class ReportExelCreator:
@@ -266,6 +273,8 @@ class ReportExelCreator:
 
         start_row = 6  # первая строка под данные (после шапки)
 
+        reports = sorted(reports, key=lambda report: section_sort_key(report.section))
+
         for i, report in enumerate(reports):
             end_row = self.create_section(
                 section_num=i + 1,
@@ -415,88 +424,67 @@ class ReportExelCreator:
         self,
         machineries: List[dict]
     ) -> None:
-        headers = [
-            "Подразделение", "Название", "Обозначение", "Ход выезда", "Модель", "Номер", "Статус",
-            "Обслуживание", "Дата обслуживания", "Категория"
+        columns = [
+            ("A", "ПСО", 24),
+            ("B", "ПСЧ", 24),
+            ("C", "Тип техники", 26),
+            ("D", "Модель", 22),
+            ("E", "Номер", 16),
+            ("F", "Статус", 34),
+            ("G", "Комментарий", 26),
+            ("H", "Дата", 16),
         ]
-        cols = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"]
-
-        widths = {
-            "A": 24, "B": 26, "C": 14, "D": 12, "E": 22, "F": 16,
-            "G": 34, "H": 26, "I": 16, "J": 16
-        }
-        for col, width in widths.items():
+        for col, title, width in columns:
             self.ws.column_dimensions[col].width = width
-
-        for col, title in zip(cols, headers):
             self.create_cell(f"{col}1", title, title_font=True)
 
         self.ws.freeze_panes = "A2"
 
-        if not machineries:
-            return
-
-        # Внутри ПСЧ: специальная — вверх; АЦ по ходу, АЛ, прочая
         machineries = sorted(
             machineries,
             key=lambda m: (
-                m["section"],
+                m["department"].strip().casefold().replace("ё", "е"),
+                m["department_id"],
+                section_sort_key(m["section"]),
+                m["section_id"],
                 0 if is_special(m.get("kind"), m["title"]) else 1,
-                machinery_sort_key(m["title"], m.get("short_title"), m.get("departure_order"))
+                machinery_sort_key(m["title"], m.get("short_title"), m.get("departure_order")),
             )
         )
 
-        start_row = 2
+        row = 2
+        for (_, department), department_rows in groupby(
+            machineries, key=lambda m: (m["department_id"], m["department"])
+        ):
+            department_start = row
+            for (_, section), section_rows in groupby(
+                department_rows, key=lambda m: (m["section_id"], m["section"])
+            ):
+                section_start = row
+                for m in section_rows:
+                    if m.get("relocation_to"):
+                        since = m["relocation_from_date"]
+                        status_text = f"Передислокация → {m['relocation_to']}" + (
+                            f" с {since.strftime('%d.%m.%Y')}" if since else ""
+                        ) + (
+                            f" (в части: {m['relocation_status']})"
+                            if m.get("relocation_status") else ""
+                        )
+                        status_color = "yellow"
+                    else:
+                        status_text = m["status"]
+                        status_color = self._status_color(m["status"])
 
-        for idx, m in enumerate(machineries):
-            row = start_row + idx
+                    self.create_cell(f"C{row}", m["title"])
+                    self.create_cell(f"D{row}", m["model"] or "")
+                    self.create_cell(f"E{row}", m["number"] or "")
+                    self.create_cell(f"F{row}", status_text, color_fill=status_color)
+                    self.create_cell(f"G{row}", m["maintenance_note"] or "")
 
-            # Статус: при передислокации машина остаётся в блоке штатной ПСЧ с пометкой (п. 3.6)
-            if m.get("relocation_to"):
-                since = m["relocation_from_date"]
-                status_text = f"Передислокация → {m['relocation_to']}" + (
-                    f" с {since.strftime('%d.%m.%Y')}" if since else ""
-                )
-                status_color: Literal["none", "green", "red", "yellow"] = "yellow"
-            else:
-                status_text = m["status"]
-                status_color = self._status_color(m["status"])
+                    date_val = m["maintenance_date"]
+                    self.create_cell(f"H{row}", date_val.strftime("%d.%m.%Y") if date_val else "")
+                    row += 1
 
-            self.create_cell(f"B{row}", m["title"])
-            # Обозначение как в строевой записке: АЦ-1, АЦ-2, АЛ...
-            self.create_cell(
-                f"C{row}",
-                machinery_label(m["title"], m.get("short_title"), m.get("departure_order"))
-            )
-            self.create_cell(f"D{row}", m.get("departure_order") or "")  # ход выезда (у АЦ)
-            self.create_cell(f"E{row}", m["model"] or "")
-            self.create_cell(f"F{row}", m["number"] or "")
-            self.create_cell(f"G{row}", status_text, color_fill=status_color)
-            self.create_cell(f"H{row}", m["maintenance_note"] or "")
+                self.create_merged_cell(f"B{section_start}:B{row - 1}", section, title_font=True)
 
-            date_val = m["maintenance_date"]
-            self.create_cell(
-                f"I{row}",
-                date_val.strftime("%d.%m.%Y") if date_val else ""
-            )
-            self.create_cell(
-                f"J{row}",
-                "Специальная" if is_special(m.get("kind"), m["title"]) else "Прочая"
-            )
-
-        # объединяем "Подразделение" по группам подряд идущих машин
-        group_start = start_row
-        total = len(machineries)
-
-        for idx in range(total):
-            row = start_row + idx
-            is_last = idx == total - 1
-            next_section = None if is_last else machineries[idx + 1]["section"]
-
-            if is_last or machineries[idx]["section"] != next_section:
-                self.create_merged_cell(
-                    f"A{group_start}:A{row}",
-                    machineries[idx]["section"],
-                    title_font=True
-                )
-                group_start = row + 1
+            self.create_merged_cell(f"A{department_start}:A{row - 1}", department, title_font=True)
